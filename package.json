@@ -1,0 +1,30 @@
+{
+  "name": "crm-whatsapp-produtonexo",
+  "version": "1.0.0",
+  "description": "CRM de WhatsApp completo: inbox, contatos, kanban, agenda, financeiro, atendimento clínico com IA, catálogo e automação. Roda no PC ou VPS, dados locais (SQLite), tema claro/escuro, PT-BR.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "sql.js": "^1.10.0",
+    "socket.io": "^4.7.5",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "multer": "^1.4.5-lts.1",
+    "qrcode": "^1.5.3",
+    "uuid": "^9.0.1",
+    "@whiskeysockets/baileys": "^6.7.0",
+    "openai": "^4.56.0",
+    "@anthropic-ai/sdk": "^0.27.3",
+    "@google/generative-ai": "^0.15.0"
+  },
+  "keywords": ["whatsapp", "crm", "kanban", "agenda", "financeiro", "ia", "saude", "bio-resonancia", "pix", "dropshipping", "produtonexo"],
+  "author": "ProdutoNexo",
+  "license": "MIT"
+}

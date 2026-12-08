@@ -1,0 +1,7 @@
+[DB] JSON inicializado: C:\VetorNexo\Operacao-Marketplace\crm-whatsapp\data\crm.json
+================================================
+ CRM WhatsApp ProdutoNexo rodando
+  Local:  http://localhost:3000
+  Rede:   http://SEU_IP:3000
+  Banco:  ./data/crm.db
+================================================

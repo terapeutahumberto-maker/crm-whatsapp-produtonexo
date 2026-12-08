@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CRM WhatsApp — ProdutoNexo</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Alpine.js (reatividade sem recarregar página) -->
+  <script defer src="https://cdn.jsdelivr.net/gh/alpinejs/alpine@v3.x/dist/cdn.min.js"></script>
+  <!-- Socket.io client (atualizações em tempo real entre módulos) -->
+  <script src="/socket.io/socket.io.js"></script>
+  <!-- Lucide icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 900: '#1e3a8a' },
+            saudavel: { 100: '#dcfce7', 500: '#22c55e', 900: '#14532d' },
+            alerta: { 100: '#fee2e2', 500: '#ef4444', 900: '#7f1d1d' }
+          },
+          fontFamily: { sans: ['system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .sidebar-item.active { @apply bg-brand-50 text-brand-600 border-r-4 border-brand-600; }
+    .sidebar-item { transition: all 0.2s; }
+    .sidebar-item:hover { @apply bg-brand-50/50; }
+    .glass { background: rgba(255,255,255,0.6); backdrop-filter: blur(8px); }
+    .dark .glass { background: rgba(17,24,39,0.6); }
+    .card { transition: transform .15s, box-shadow .15s; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); }
+    .dark .card:hover { box-shadow: 0 10px 25px -5px rgba(0,0,0,0.35); }
+    .kanban-col { min-width: 260px; }
+    .drop-over { @apply ring-2 ring-brand-500 bg-brand-50; }
+    .dark .drop-over { @apply bg-brand-500/10; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    .dark ::-webkit-scrollbar-thumb { background: #475569; }
+    .pdf-viewer { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+    .dark .pdf-viewer { border-color: #334155; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100 h-screen overflow-hidden"
+      x-data="app()"
+      x-init="init()"
+      x-on:resize="ajustaLayout">
+
+  <!-- ==================== ONBOARDING (modal inicial) ==================== -->
+  <div x-show="etapa === 'onboarding'" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/90 backdrop-blur-sm">
+    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6 max-h-[90vh] overflow-y-auto">
+      <div class="text-center mb-6">
+        <i data-lucide="zap" class="w-12 h-12 text-brand-600 mx-auto mb-3"></i>
+        <h2 class="text-xl font-bold text-gray-900 dark:text-white">Bem-vindo ao CRM WhatsApp</h2>
+        <p class="text-gray-600 dark:text-gray-400 text-sm mt-2">ProdutoNexo — Atendimento, Kanban, Agenda, Financeiro e Clínico com IA</p>
+      </div>
+      <ol class="space-y-3 text-sm text-gray-600 dark:text-gray-400">
+        <li class="flex items-center gap-2"><i data-lucide="check-circle" class="w-4 h-4 text-saudavel-500"></i> 1. Conecte seu WhatsApp (QR code ou API oficial)</li>
+        <li class="flex items-center gap-2"><i data-lucide="check-circle" class="w-4 h-4 text-saudavel-500"></i> 2. Cadastre contatos e configure respostas automáticas</li>
+        <li class="flex items-center gap-2"><i data-lucide="check-circle" class="w-4 h-4 text-saudavel-500"></i> 3. Use o funil Kanban, agenda e financeiro integrados</li>
+        <li class="flex items-center gap-2"><i data-lucide="check-circle" class="w-4 h-4 text-saudavel-500"></i> 4. Atendimento clínico: envie PDF, IA analisa, você aprova e envia ao paciente</li>
+      </ol>
+      <div class="mt-8 flex gap-3">
+        <button @click="etapa='dashboard'" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-3 rounded-xl font-medium transition">Começar agora</button>
+        <button @click="abrirSettings()" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-3 rounded-xl font-medium transition">Configurar chaves IA e WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LAYOUT PRINCIPAL ==================== -->
+  <div x-show="etapa !== 'onboarding'" x-cloak class="flex h-full">
+
+    <!-- Sidebar -->
+    <aside class="w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 flex flex-col hidden md:flex">
+      <div class="p-5 flex items-center gap-3 border-b border-gray-200 dark:border-gray-700">
+        <i data-lucide="smartphone" class="w-7 h-7 text-brand-600"></i>
+        <span class="font-bold text-lg text-gray-900 dark:text-white tracking-tight">Produto<span class="text-brand-600">Nexo</span> CRM</span>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto p-3 space-y-1">
+        <div class="text-xs font-semibold text-gray-400 uppercase tracking-wider px-3 mb-3">Atendimento</div>
+        <button @click="ir('inbox')" :class="sidebarItemClass('inbox')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="inbox" class="w-5 h-5"></i> Inbox
+          <span x-show="naoLidas > 0" class="ml-auto bg-red-500 text-white text-xs rounded-full px-2" x-text="naoLidas"></span>
+        </button>
+        <button @click="ir('contatos')" :class="sidebarItemClass('contatos')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="users" class="w-5 h-5"></i> Contatos
+        </button>
+        <button @click="ir('kanban')" :class="sidebarItemClass('kanban')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="kanban" class="w-5 h-5"></i> Funil Kanban
+        </button>
+
+        <div class="text-xs font-semibold text-gray-400 uppercase tracking-wider px-3 mb-3 mt-4">Gestão</div>
+        <button @click="ir('agenda')" :class="sidebarItemClass('agenda')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="calendar" class="w-5 h-5"></i> Agenda
+        </button>
+        <button @click="ir('financeiro')" :class="sidebarItemClass('financeiro')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="credit-card" class="w-5 h-5"></i> Financeiro
+        </button>
+        <button @click="ir('clinico')" :class="sidebarItemClass('clinico')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="file-text" class="w-5 h-5"></i> Clínico IA
+        </button>
+        <button @click="ir('catalogo')" :class="sidebarItemClass('catalogo')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="package" class="w-5 h-5"></i> Catálogo
+        </button>
+        <button @click="ir('automacao')" :class="sidebarItemClass('automacao')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="zap" class="w-5 h-5"></i> Respostas Auto
+        </button>
+        <button @click="ir('whatsapp')" :class="sidebarItemClass('whatsapp')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="link" class="w-5 h-5"></i> Conexão WhatsApp
+        </button>
+
+        <div class="text-xs font-semibold text-gray-400 uppercase tracking-wider px-3 mb-3 mt-4">Sistema</div>
+        <button @click="ir('dashboard')" :class="sidebarItemClass('dashboard')" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="layout-dashboard" class="w-5 h-5"></i> Dashboard
+        </button>
+        <button @click="abrirSettings()" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="settings" class="w-5 h-5"></i> Configurações
+        </button>
+        <button @click="toggleTema()" class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300">
+          <i data-lucide="sun" class="w-5 h-5" :class="{hidden: tema === 'escuro'}"></i>
+          <i data-lucide="moon" class="w-5 h-5" :class="{hidden: tema !== 'escuro'}"></i>
+          <span :class="{hidden: tema !== 'escuro'}">Claro</span><span :class="{hidden: tema === 'escuro'}">Escuro</span>
+        </button>
+      </nav>
+
+      <div class="p-3 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400 text-center">
+        v1.0.0 · ProdutoNexo
+      </div>
+    </aside>
+
+    <!-- Conteúdo principal -->
+    <main class="flex-1 flex flex-col h-full overflow-hidden relative">
+      <!-- Topbar -->
+      <header class="h-16 border-b border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 backdrop-blur flex items-center justify-between px-6 z-10 sticky top-0">
+        <div class="flex items-center gap-3">
+          <button @click="sidebarOpen = !sidebarOpen" class="md:hidden p-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <h1 class="text-sm font-semibold text-gray-900 dark:text-white" x-text="tituloPagina"></h1>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="hidden sm:block w-px h-4 bg-gray-300 dark:bg-gray-600"></span>
+          <button @click="toggleTema()" class="p-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded" title="Alternar tema">
+            <i data-lucide="sun" class="w-5 h-5" :class="{hidden: tema === 'escuro'}"></i>
+            <i data-lucide="moon" class="w-5 h-5" :class="{hidden: tema !== 'escuro'}"></i>
+          </button>
+          <div class="flex items-center gap-2 pl-2 border-l border-gray-300 dark:border-gray-600">
+            <span class="text-xs font-medium text-gray-900 dark:text-gray-300" x-text="usuario"></span>
+            <img class="w-8 h-8 rounded-full border border-gray-300 dark:border-gray-600" src="https://api.dicebear.com/7.x/avataaars/svg?seed=ProdNexo" alt="user"/>
+          </div>
+        </div>
+      </header>
+
+      <!-- Conteúdo das telas -->
+      <div class="flex-1 overflow-y-auto p-4 md:p-6" x-show="etapa !== 'onboarding'">
+
+        <!-- Dashboard -->
+        <template x-if="paginaAtual === 'dashboard'">
+          <div class="mb-6">
+            <h2 class="text-xl font-bold text-gray-900 dark:text-white">Dashboard</h2>
+            <p class="text-gray-600 dark:text-gray-400 text-sm">Indicadores atualizados em tempo real entre todos os módulos.</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Contatos</p>
+                  <p class="text-2xl font-bold text-gray-900 dark:text-white" x-text="indicadores.totalContatos"></p>
+                </div>
+                <div class="w-10 h-10 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center"><i data-lucide="users" class="w-5 h-5"></i></div>
+              </div>
+            </div>
+            <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Conversas abertas</p>
+                  <p class="text-2xl font-bold text-gray-900 dark:text-white" x-text="indicadores.conversasAbertas"></p>
+                </div>
+                <div class="w-10 h-10 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center"><i data-lucide="inbox" class="w-5 h-5"></i></div>
+              </div>
+            </div>
+            <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Não lidas</p>
+                  <p class="text-2xl font-bold text-alerta-500" x-text="indicadores.mensagensNaoLidas"></p>
+                </div>
+                <div class="w-10 h-10 rounded-lg bg-alerta-100 text-alerta-500 flex items-center justify-center"><i data-lucide="bell" class="w-5 h-5"></i></div>
+              </div>
+            </div>
+            <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Consultas hoje</p>
+                  <p class="text-2xl font-bold text-gray-900 dark:text-white" x-text="indicadores.consultasHoje"></p>
+                </div>
+                <div class="w-10 h-10 rounded-lg bg-saudavel-100 text-saudavel-500 flex items-center justify-center"><i data-lucide="calendar" class="w-5 h-5"></i></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                <i data-lucide="trending-up" class="w-4 h-4 text-brand-600"></i> Financeiro
+              </h3>
+              <div class="grid grid-cols-3 gap-4 text-center">
+                <div>
+                  <p class="text-xs text-gray-500 dark:text-gray-400 uppercase">A receber</p>
+                  <p class="text-xl font-bold text-brand-600 dark:text-brand-400" x-text="formatMoeda(indicadores.financeiroReceber)"></p>
+                </div>
+                <div>
+                  <p class="text-xs text-gray-500 dark:text-gray-400 uppercase">Recebido</p>
+                  <p class="text-xl font-bold text-saudavel-500 dark:text-saudavel-400" x-text="formatMoeda(indicadores.financeiroRecebido)"></p>
+                </div>
+                <div>
+                  <p class="text-xs text-gray-500 dark:text-gray-400 uppercase">A pagar</p>
+                  <p class="text-xl font-bold text-alerta-500 dark:text-alerta-400" x-text="formatMoeda(indicadores.financeiroPagar)"></p>
+                </div>
+              </div>
+              <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">Saldo: <span class="font-semibold" x-text="formatMoeda(indicadores.saldo)"></span></p>
+            </div>
+            <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-4">Clínico IA</h3>
+              <div class="space-y-3">
+                <div class="flex justify-between text-sm">
+                  <span class="text-gray-500 dark:text-gray-400">Atendimentos</span>
+                  <span class="font-medium" x-text="indicadores.atendimentosClinicos"></span>
+                </div>
+                <div class="flex justify-between text-sm">
+                  <span class="text-gray-500 dark:text-gray-400">Pendentes de aprovação/envio</span>
+                  <span class="font-medium text-alerta-500" x-text="indicadores.clinicosPendentes"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-6 card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+              <i data-lucide="activity" class="w-4 h-4 text-gray-500"></i> Atividade recente
+            </h3>
+            <div class="space-y-3" x-for="m of atividadeMensagens" :key="m.id">
+              <div class="flex items-center gap-3 text-sm border-b border-gray-100 dark:border-gray-700 pb-2 last:border-0">
+                <span class="text-xs font-medium" x-text="m.direcao === 'entrada' ? 'Entrada' : 'Saída'" :class="m.direcao === 'entrada' ? 'text-brand-600' : 'text-gray-600'"></span>
+                <span class="text-gray-600 dark:text-gray-300 truncate" x-text="m.telefone"></span>
+                <span class="text-xs text-gray-400 dark:text-gray-500 ml-auto" x-text="formatHora(m.enviado_em)"></span>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Inbox -->
+        <template x-if="paginaAtual === 'inbox'">
+          <div class="flex flex-col lg:flex-row gap-4 h-[calc(100vh-220px)]">
+            <div class="w-full lg:w-1/3 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm">
+              <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+                <h3 class="font-semibold text-gray-900 dark:text-white">Inbox de Atendimento</h3>
+                <div class="flex gap-1">
+                  <button @click="carregarInbox()" class="p-2 text-gray-500 hover:text-brand-600" title="Atualizar"><i data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
+                </div>
+              </div>
+              <div class="flex-1 overflow-y-auto p-2 space-y-1">
+                <template x-for="c of conversas" :key="c.id">
+                  <button @click="abrirConversa(c.id)" :class="conversaItemClass(c)" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                    <div class="w-10 h-10 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center text-xs font-medium text-gray-600 dark:text-gray-300">
+                      <span x-text="inicialNome(c.telefone || c.contact_id)"></span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <div class="flex justify-between">
+                        <span class="text-sm font-medium text-gray-900 dark:text-white truncate" x-text="c.contact_nome || c.telefone"></span>
+                        <span class="text-xs" :class="c.status==='aberto' ? 'text-brand-600' : 'text-gray-500'" x-text="c.status"></span>
+                      </div>
+                      <p class="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5" x-text="c.ultimo_texto || 'Sem mensagens'"></p>
+                    </div>
+                    <span class="text-xs text-gray-400" x-text="formatHora(c.ultimo_em)"></span>
+                    <span x-show="c.nao_lido" class="bg-brand-600 text-white text-xs rounded-full px-2">Nova</span>
+                  </button>
+                </template>
+                <div x-show="conversas.length === 0" class="text-center py-10 text-gray-500 dark:text-gray-400 text-sm">Nenhuma conversa</div>
+              </div>
+            </div>
+
+            <div class="w-full lg:w-2/3 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm">
+              <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+                <h3 x-show="conversaAberta" class="font-semibold text-gray-900 dark:text-white" x-text="conversaAberta?.contact_nome || conversaAberta?.telefone || 'Conversa'"></h3>
+                <h3 x-show="!conversaAberta" class="font-semibold text-gray-900 dark:text-white">Selecione uma conversa</h3>
+              </div>
+              <div class="flex-1 overflow-y-auto p-4 space-y-4" x-ref="areaMensagens">
+                <template x-for="m of mensagensConversa" :key="m.id">
+                  <div :class="m.direcao === 'saida' ? 'flex justify-end' : 'flex justify-start'">
+                    <div :class="m.direcao === 'saida' ? 'bg-brand-600 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white'" class="px-4 py-2.5 rounded-2xl rounded-tr-none max-w-[80%] break-words text-sm leading-relaxed" :class="{'rounded-tl-none': m.direcao === 'saida', 'rounded-tl-xl': m.direcao === 'entrada', 'rounded-br-none': m.direcao === 'saida', 'rounded-bl-xl': m.direcao === 'entrada'}" x-text="m.texto"></div>
+                    <span class="text-[10px] text-gray-400 mt-0.5" :class="m.direcao === 'saida' ? 'ml-auto' : ''" x-text="formatHora(m.enviado_em)"></span>
+                  </div>
+                </template>
+              </div>
+              <div class="p-3 border-t border-gray-200 dark:border-gray-700 flex gap-2 bg-white dark:bg-gray-800">
+                <input type="text" x-model="novaMensagem" placeholder="Escreva uma mensagem..." class="flex-1 px-4 py-2 rounded-xl border border-gray-300 dark:border-gray-600 dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <button @click="enviarMensagem()" :disabled="!conversaAberta || !novaMensagem.trim()" class="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-medium disabled:opacity-50 transition">Enviar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Contatos -->
+        <template x-if="paginaAtual === 'contatos'">
+          <div class="flex flex-col lg:flex-row gap-4">
+            <div class="w-full lg:w-1/3 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm h-[calc(100vh-220px)]">
+              <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between">
+                <h3 class="font-semibold text-gray-900 dark:text-white">Contatos</h3>
+                <button @click="abrirModalContato()" class="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">Novo</button>
+              </div>
+              <input type="text" x-model="buscaContato" placeholder="Buscar contato..." class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 mb-3"/>
+              <div class="flex-1 overflow-y-auto p-2 space-y-1">
+                <template x-for="c of contatosFiltrados" :key="c.id">
+                  <button @click="selecionarContato(c)" :class="contatoSelecionadoClass(c)" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition hover:bg-gray-50 dark:hover:bg-gray-700/50 border-b border-gray-50 dark:border-gray-800/50 last:border-0">
+                    <div class="w-9 h-9 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center text-xs font-medium text-gray-600 dark:text-gray-300">
+                      <span x-text="inicialNome(c.nome || c.telefone)"></span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-sm font-medium text-gray-900 dark:text-white truncate" x-text="c.nome || 'Sem nome'"></p>
+                      <p class="text-xs text-gray-500 dark:text-gray-400 truncate" x-text="c.telefone || c.email"></p>
+                    </div>
+                  </button>
+                </template>
+                <div x-show="contatosFiltrados.length === 0" class="text-center py-10 text-gray-500 dark:text-gray-400 text-sm">Nenhum contato</div>
+              </div>
+            </div>
+            <div class="w-full lg:w-2/3 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm h-[calc(100vh-220px)]">
+              <div class="p-4 border-b border-gray-200 dark:border-gray-700">
+                <h3 class="font-semibold text-gray-900 dark:text-white" x-text="contatoSelecionado ? `Ficha — ${contatoSelecionado.nome || contatoSelecionado.telefone}` : 'Selecione um contato'"></h3>
+              </div>
+              <div x-show="contatoSelecionado" class="flex-1 overflow-y-auto p-6 space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Nome</p>
+                    <input x-model="contatoEdit.nome" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                  </div>
+                  <div>
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Telefone</p>
+                    <input x-model="contatoEdit.telefone" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                  </div>
+                  <div>
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">E-mail</p>
+                    <input x-model="contatoEdit.email" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                  </div>
+                  <div>
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Cidade / Estado</p>
+                    <div class="flex gap-2">
+                      <input x-model="contatoEdit.cidade" placeholder="Cidade" class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                      <input x-model="contatoEdit.estado" placeholder="UF" class="w-20 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                    </div>
+                  </div>
+                  <div>
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">CPF / CNPJ</p>
+                    <input x-model="contatoEdit.cpf_cnpj" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                  </div>
+                  <div>
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Tag</p>
+                    <input x-model="contatoEdit.tag" placeholder="ex: VIP, Lead, Paciente" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                  </div>
+                  <div class="md:col-span-2">
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Observações</p>
+                    <textarea x-model="contatoEdit.observacoes" rows="3" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+                  </div>
+                </div>
+                <div class="flex gap-2 pt-4">
+                  <button @click="salvarContato()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium transition">Salvar</button>
+                  <button @click="excluirContato()" class="bg-alerta-500 hover:bg-alerta-600 text-white px-4 py-2.5 rounded-xl font-medium transition">Excluir</button>
+                  <button @click="contatoSelecionado=null" class="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-medium">Cancelar</button>
+                </div>
+              </div>
+              <div x-show="!contatoSelecionado" class="flex-1 flex items-center justify-center text-gray-500 dark:text-gray-400 text-sm">Selecione um contato à esquerda para ver a ficha completa.</div>
+            </div>
+          </div>
+
+          <!-- Modal novo contato -->
+          <div x-show="modalContatoAberto" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm" @click.self="modalContatoAberto=false">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl w-full max-w-md mx-4">
+              <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Novo contato</h3>
+              <div class="space-y-3">
+                <input x-model="novoContato.nome" placeholder="Nome" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novoContato.telefone" placeholder="Telefone (WhatsApp)" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novoContato.email" placeholder="E-mail" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novoContato.tag" placeholder="Tag (ex: Paciente, Lead)" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+              </div>
+              <div class="mt-6 flex gap-3">
+                <button @click="criarContato()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Criar</button>
+                <button @click="modalContatoAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Kanban -->
+        <template x-if="paginaAtual === 'kanban'">
+          <div class="mb-4 flex justify-between items-center">
+            <h2 class="text-lg font-bold text-gray-900 dark:text-white">Funil Kanban</h2>
+            <button @click="abrirModalCard()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo card</button>
+          </div>
+          <div class="flex gap-4 overflow-x-auto pb-4" x-ref="kanbanBoard">
+            <template x-for="coluna of colunasKanban" :key="coluna.id">
+              <div class="kanban-col flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-800/50 shadow-sm min-w-[260px]">
+                <div class="p-3 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-100 dark:bg-gray-700 rounded-t-xl">
+                  <span class="font-semibold text-gray-900 dark:text-white text-sm" x-text="coluna.titulo"></span>
+                  <span class="text-xs font-bold px-2 py-0.5 rounded-full" :class="bgCorColuna(coluna)" x-text="cardsPorColuna(coluna.id).length"></span>
+                </div>
+                <div class="flex-1 p-2 space-y-2 overflow-y-auto min-h-0" x-drop="()" @dragover.prevent @drop="soltarCard($event, coluna.id)">
+                  <template x-for="card of cardsPorColuna(coluna.id)" :key="card.id">
+                    <div draggable="true" @dragstart="iniciarDrag(card)" class="card bg-white dark:bg-gray-900 p-3 rounded-lg shadow-sm border border-gray-200 dark:border-gray-600 mb-2 cursor-move" x-text="card.titulo"></div>
+                  </template>
+                  <div x-show="cardsPorColuna(coluna.id).length === 0" class="text-center py-4 text-[11px] text-gray-400">Vazio</div>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- Modal card -->
+          <div x-show="modalCardAberto" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm" @click.self="modalCardAberto=false">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl w-full max-w-md mx-4">
+              <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Novo card no funil</h3>
+              <div class="space-y-3">
+                <select x-model="novoCard.coluna_id" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option x-for="c of colunasKanban" :value="c.id" x-text="c.titulo"></option>
+                </select>
+                <input x-model="novoCard.titulo" placeholder="Título" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <textarea x-model="novoCard.descricao" placeholder="Descrição" rows="2" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novoCard.valor" placeholder="Valor (R$)" type="number" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <select x-model="novoCard.prioridade" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="baixa">Baixa</option>
+                  <option value="media">Média</option>
+                  <option value="alta">Alta</option>
+                </select>
+              </div>
+              <div class="mt-6 flex gap-3">
+                <button @click="salvarCard()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Salvar</button>
+                <button @click="modalCardAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Agenda -->
+        <template x-if="paginaAtual === 'agenda'">
+          <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <h2 class="text-lg font-bold text-gray-900 dark:text-white">Agenda de Consultas</h2>
+            <div class="flex gap-2">
+              <input type="date" x-model="filtroDataAgenda" class="px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+              <button @click="abrirModalAgenda()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Nova consulta</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <template x-for="a of consultas" :key="a.id">
+              <div class="card bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 relative">
+                <span class="absolute top-2 right-2 px-2 py-1 rounded text-[10px] font-bold" :class="badgeStatusAgenda(a.status)" x-text="a.status"></span>
+                <span class="absolute top-2 left-2 px-2 py-1 rounded text-[10px] font-bold bg-pix-100 text-pix-700 dark:bg-pix-900/30 dark:text-pix-400" x-show="a.forma_pagamento==='pix'" x-text="a.pix_status==='pago' ? 'Pix Pago' : 'Pix Pendente'"></span>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-1" x-text="formatDataHora(a.data_hora)"></p>
+                <p class="font-medium text-gray-900 dark:text-white" x-text="a.paciente || a.telefone"></p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 mt-1" x-text="a.tipo"></p>
+                <p class="text-xs text-gray-500 mt-1" x-text="a.valor ? 'R$ ' + a.valor.toFixed(2) : '—'"></p>
+                <div class="mt-3 flex gap-2">
+                  <button @click="alterarStatusAgenda(a.id, 'confirmado')" class="flex-1 px-2 py-1.5 rounded border border-brand-200 dark:border-brand-800 text-brand-600 dark:text-brand-400 text-xs hover:bg-brand-50 dark:hover:bg-brand-900/20 transition">Confirmar</button>
+                  <button @click="alterarStatusAgenda(a.id, 'concluido')" class="flex-1 px-2 py-1.5 rounded border border-saudavel-200 dark:border-saudavel-800 text-saudavel-600 dark:text-saudavel-400 text-xs hover:bg-saudavel-50 dark:hover:bg-saudavel-900/20 transition">Concluir</button>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div x-show="consultas.length === 0" class="text-center py-10 text-gray-500 dark:text-gray-400 text-sm">Nenhuma consulta agendada.</div>
+
+          <!-- Modal agenda -->
+          <div x-show="modalAgendaAberto" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm" @click.self="modalAgendaAberto=false">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl w-full max-w-md mx-4">
+              <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Nova consulta</h3>
+              <div class="space-y-3">
+                <select x-model="novaAgenda.contato_id" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="">Selecionar contato</option>
+                  <option x-for="c of contatos" :value="c.id" x-text="c.nome || c.telefone"></option>
+                </select>
+                <input x-model="novaAgenda.paciente" placeholder="Nome do paciente" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novaAgenda.telefone" placeholder="Telefone" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input type="datetime-local" x-model="novaAgenda.data_hora" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novaAgenda.valor" placeholder="Valor da consulta (R$)" type="number" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <select x-model="novaAgenda.forma_pagamento" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="">Forma de pagamento</option>
+                  <option value="pix">Pix</option>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="cartao">Cartão</option>
+                </select>
+                <textarea x-model="novaAgenda.observacoes" placeholder="Observações" rows="2" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+              </div>
+              <div class="mt-6 flex gap-3">
+                <button @click="salvarAgenda()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Agendar</button>
+                <button @click="modalAgendaAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Financeiro -->
+        <template x-if="paginaAtual === 'financeiro'">
+          <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <h2 class="text-lg font-bold text-gray-900 dark:text-white">Financeiro — Contas a Pagar e Receber</h2>
+            <button @click="abrirModalFinanceiro()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo lançamento</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            <div class="p-4 rounded-xl bg-brand-50 dark:bg-brand-900/20 border border-brand-200 dark:border-brand-800 text-center">
+              <p class="text-xs font-medium text-brand-700 dark:text-brand-300 uppercase">A receber</p>
+              <p class="text-xl font-bold text-brand-600 dark:text-brand-400" x-text="formatMoeda(resumoFinanceiro.receber)"></p>
+            </div>
+            <div class="p-4 rounded-xl bg-saudavel-50 dark:bg-saudavel-900/20 border border-saudavel-200 dark:border-saudavel-800 text-center">
+              <p class="text-xs font-medium text-saudavel-700 dark:text-saudavel-300 uppercase">Recebido</p>
+              <p class="text-xl font-bold text-saudavel-600 dark:text-saudavel-400" x-text="formatMoeda(resumoFinanceiro.recebido)"></p>
+            </div>
+            <div class="p-4 rounded-xl bg-alerta-50 dark:bg-alerta-900/20 border border-alerta-200 dark:border-alerta-800 text-center">
+              <p class="text-xs font-medium text-alerta-700 dark:text-alerta-300 uppercase">A pagar</p>
+              <p class="text-xl font-bold text-alerta-600 dark:text-alerta-400" x-text="formatMoeda(resumoFinanceiro.pagar)"></p>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm border-collapse">
+              <thead>
+                <tr class="border-b border-gray-200 dark:border-gray-700 text-left">
+                  <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Descrição</th>
+                  <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Tipo</th>
+                  <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Valor</th>
+                  <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Vencimento</th>
+                  <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Status</th>
+                  <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Ação</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                <template x-for="l of lancamentos" :key="l.id">
+                  <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition">
+                    <td class="px-4 py-3 text-gray-900 dark:text-white font-medium" x-text="l.descricao"></td>
+                    <td class="px-4 py-3" x-text="l.tipo === 'receber' ? 'Receber' : 'Pagar'"></td>
+                    <td class="px-4 py-3 font-mono text-sm" :class="l.tipo==='receber' ? 'text-brand-600' : 'text-gray-600'" x-text="formatMoeda(l.valor)"></td>
+                    <td class="px-4 py-3 text-gray-600 dark:text-gray-300 text-sm" x-text="l.vencimento"></td>
+                    <td class="px-4 py-3">
+                      <span :class="badgeStatusFin(l.status)" x-text="l.status"></span>
+                    </td>
+                    <td class="px-4 py-3">
+                      <button x-show="l.status === 'pendente'" @click="pagarLancamento(l.id)" class="text-xs text-brand-600 hover:underline">Pagar / Receber</button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <div x-show="lancamentos.length === 0" class="text-center py-10 text-gray-500 dark:text-gray-400 text-sm">Nenhum lançamento financeiro.</div>
+
+          <!-- Modal financeiro -->
+          <div x-show="modalFinanceiroAberto" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm" @click.self="modalFinanceiroAberto=false">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl w-full max-w-md mx-4">
+              <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Novo lançamento</h3>
+              <div class="space-y-3">
+                <select x-model="novoLancamento.tipo" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="receber">Receber</option>
+                  <option value="pagar">Pagar</option>
+                </select>
+                <input x-model="novoLancamento.descricao" placeholder="Descrição" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novoLancamento.valor" placeholder="Valor (R$)" type="number" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input type="date" x-model="novoLancamento.vencimento" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novoLancamento.categoria" placeholder="Categoria" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+              </div>
+              <div class="mt-6 flex gap-3">
+                <button @click="salvarLancamento()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Salvar</button>
+                <button @click="modalFinanceiroAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Catálogo -->
+        <template x-if="paginaAtual === 'catalogo'">
+          <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <h2 class="text-lg font-bold text-gray-900 dark:text-white">Catálogo de Produtos e Serviços</h2>
+            <button @click="abrirModalCatalogo()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo item</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <template x-for="p of produtosCatalogo" :key="p.id">
+              <div class="card bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+                <div class="w-full h-32 bg-gray-200 dark:bg-gray-700 rounded-lg flex items-center justify-center mb-3 text-gray-400 text-sm">
+                  <i data-lucide="image" class="w-6 h-6 mx-auto"></i>
+                </div>
+                <p class="font-medium text-gray-900 dark:text-white" x-text="p.nome"></p>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-2 line-clamp-2" x-text="p.descricao"></p>
+                <div class="flex justify-between items-end">
+                  <span class="font-bold text-brand-600 dark:text-brand-400" x-text="p.preco ? 'R$ ' + p.preco.toFixed(2) : 'Grátis'"></span>
+                  <span class="text-xs" :class="p.tipo==='produto' ? 'text-brand-600' : 'text-gray-600'" x-text="p.tipo"></span>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div x-show="produtosCatalogo.length === 0" class="text-center py-10 text-gray-500 dark:text-gray-400 text-sm">Nenhum item no catálogo.</div>
+
+          <!-- Modal catálogo -->
+          <div x-show="modalCatalogoAberto" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm" @click.self="modalCatalogoAberto=false">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl w-full max-w-md mx-4">
+              <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Novo item do catálogo</h3>
+              <div class="space-y-3">
+                <select x-model="novoItem.tipo" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="servico">Serviço</option>
+                  <option value="produto">Produto</option>
+                </select>
+                <input x-model="novoItem.nome" placeholder="Nome" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <textarea x-model="novoItem.descricao" placeholder="Descrição" rows="2" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+                <input x-model="novoItem.preco" placeholder="Preço (R$)" type="number" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input x-model="novoItem.categoria" placeholder="Categoria" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+              </div>
+              <div class="mt-6 flex gap-3">
+                <button @click="salvarItem()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Salvar</button>
+                <button @click="modalCatalogoAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Automação -->
+        <template x-if="paginaAtual === 'automacao'">
+          <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <h2 class="text-lg font-bold text-gray-900 dark:text-white">Respostas Automáticas</h2>
+            <button @click="abrirModalAutomacao()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Nova regra</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <template x-for="r of automacoes" :key="r.id">
+              <div class="card bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+                <p class="font-medium text-gray-900 dark:text-white" x-text="r.tipo"></p>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-2" x-text="r.gatilho"></p>
+                <p class="text-sm text-gray-700 dark:text-gray-300 mb-3 line-clamp-2" x-text="r.resposta"></p>
+                <div class="flex items-center justify-between">
+                  <label class="flex items-center gap-2 text-sm cursor-pointer">
+                    <input type="checkbox" x-model="r.ativo" @change="toggleAutomacao(r.id, r.ativo)" class="rounded text-brand-600 focus:ring-brand-500"/>
+                    <span :class="r.ativo ? 'text-saudavel-600' : 'text-gray-500'" x-text="r.ativo ? 'Ativo' : 'Inativo'"></span>
+                  </label>
+                  <button @click="excluirAutomacao(r.id)" class="text-alerta-500 text-xs hover:underline">Excluir</button>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div x-show="automacoes.length === 0" class="text-center py-10 text-gray-500 dark:text-gray-400 text-sm">Nenhuma regra de automação.</div>
+
+          <!-- Modal automação -->
+          <div x-show="modalAutomacaoAberto" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm" @click.self="modalAutomacaoAberto=false">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl w-full max-w-md mx-4">
+              <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Nova regra automática</h3>
+              <div class="space-y-3">
+                <select x-model="novaRegra.tipo" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="boas_vindas">Boas-vindas</option>
+                  <option value="fora_horario">Fora do horário</option>
+                  <option value="palavra_chave">Palavra-chave</option>
+                  <option value="ia_apoio">Apoio de IA</option>
+                </select>
+                <input x-model="novaRegra.gatilho" placeholder="Gatilho (palavra-chave ou horário)" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <textarea x-model="novaRegra.resposta" placeholder="Resposta automática" rows="3" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+              </div>
+              <div class="mt-6 flex gap-3">
+                <button @click="salvarRegra()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Salvar</button>
+                <button @click="modalAutomacaoAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- WhatsApp conexão -->
+        <template x-if="paginaAtual === 'whatsapp'">
+          <div class="mb-4">
+            <h2 class="text-lg font-bold text-gray-900 dark:text-white">Conexão WhatsApp</h2>
+            <p class="text-gray-600 dark:text-gray-400 text-sm">Escolha entre leitura de QR (local) ou API Oficial da Meta.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <h3 class="font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+                <i data-lucide="smartphone" class="w-5 h-5 text-brand-600"></i> Leitura de QR (Local)
+              </h3>
+              <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Escaneie o QR com o WhatsApp (Vínculos de dispositivos). Funciona no PC/VPS.</p>
+              <div class="flex flex-col items-center gap-3">
+                <div x-show="waStatus === 'aguardando_leitura'" class="w-64 h-64 border-4 border-gray-200 dark:border-gray-700 rounded-xl flex items-center justify-center bg-gray-50 dark:bg-gray-700/50 relative overflow-hidden">
+                  <img :src="qrCode" class="w-full h-full object-cover" alt="QR"/>
+                  <div class="absolute inset-0 bg-black/50 flex items-center justify-center" x-show="!qrCode"></div>
+                  <div x-show="!qrCode" class="text-gray-500 text-sm">Aguardando QR...</div>
+                </div>
+                <div x-show="waStatus !== 'aguardando_leitura'" class="w-64 h-64 border-4 border-gray-200 dark:border-gray-700 rounded-xl flex items-center justify-center bg-gray-50 dark:bg-gray-700/50">
+                  <div class="text-center">
+                    <i data-lucide="qr-code" class="w-10 h-10 text-gray-400 mx-auto mb-2"></i>
+                    <p class="text-xs text-gray-500 dark:text-gray-400" x-text="qrVazioTexto"></p>
+                  </div>
+                </div>
+                <p class="text-xs font-medium" :class="waStatus === 'conectado' ? 'text-saudavel-600' : waStatus === 'erro' ? 'text-alerta-600' : 'text-gray-600'" x-text="textoStatusWA()"></p>
+              </div>
+              <div class="mt-4 flex gap-2">
+                <button @click="conectarWhatsApp('local')" :disabled="waStatus === 'conectando' || waStatus === 'conectado'" class="flex-1 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium disabled:opacity-60">Conectar QR</button>
+                <button @click="desconectarWhatsApp()" class="px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm font-medium">Desconectar</button>
+              </div>
+            </div>
+
+            <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+              <h3 class="font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+                <i data-lucide="api" class="w-5 h-5 text-brand-600"></i> API Oficial (Meta)
+              </h3>
+              <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Apenas ENVIA mensagens. Se o paciente responder, quem atende é a Lívia (atendente humana).</p>
+              <div class="space-y-3 text-xs text-gray-500 dark:text-gray-400">
+                <p>• Token da Meta: <span class="font-mono" x-text="mask(settings.WHATSAPP_API_TOKEN || '')"></span></p>
+                <p>• Phone Number ID: <span class="font-mono" x-text="settings.WHATSAPP_PHONE_NUMBER_ID || '—'"></span></p>
+                <p>• Webhook: <span class="font-mono" x-text="location.origin + '/api/whatsapp/webhook/oficial'"></span></p>
+              </div>
+              <div class="mt-4">
+                <label class="flex items-center gap-2 text-sm cursor-pointer">
+                  <input type="checkbox" x-model="usarApiOficial" class="rounded text-brand-600 focus:ring-brand-500"/>
+                  <span>Usar API Oficial para envio</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Clínico IA -->
+        <template x-if="paginaAtual === 'clinico'">
+          <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <h2 class="text-lg font-bold text-gray-900 dark:text-white">Atendimento Clínico — IA Integrativa</h2>
+            <button @click="abrirModalAtendimento()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo atendimento</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Lista atendimentos -->
+            <div class="md:col-span-1 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm h-[calc(100vh-220px)]">
+              <div class="p-3 border-b border-gray-200 dark:border-gray-700">
+                <h3 class="font-semibold text-gray-900 dark:text-white text-sm">Atendimentos</h3>
+              </div>
+              <div class="flex-1 overflow-y-auto p-2 space-y-1">
+                <template x-for="a of atendimentosClinico" :key="a.id">
+                  <button @click="selecionarAtendimento(a)" :class="atendimentoItemClass(a)" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition hover:bg-gray-50 dark:hover:bg-gray-700/50 border-b border-gray-50 dark:border-gray-800/50 last:border-0">
+                    <div class="w-8 h-8 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center text-[10px] font-medium text-gray-600 dark:text-gray-300">
+                      <span x-text="inicialNome(a.paciente || a.contato_nome || '?')"></span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-xs font-medium text-gray-900 dark:text-white truncate" x-text="a.paciente || a.contato_nome || 'Sem nome'"></p>
+                      <p class="text-[10px] text-gray-500 dark:text-gray-400 truncate" x-text="a.status"></p>
+                    </div>
+                    <span class="text-[10px]" :class="badgeClinico(a.status)" x-text="labelStatus(a.status)"></span>
+                  </button>
+                </template>
+                <div x-show="atendimentosClinico.length === 0" class="text-center py-8 text-gray-500 dark:text-gray-400 text-xs">Nenhum atendimento</div>
+              </div>
+            </div>
+
+            <!-- Detalhe / Análise / Chat -->
+            <div class="md:col-span-2 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm h-[calc(100vh-220px)]">
+              <div x-show="!atendimentoSelecionado" class="flex-1 flex items-center justify-center text-gray-500 dark:text-gray-400 text-sm p-6">
+                Selecione um atendimento à esquerda.
+              </div>
+
+              <div x-show="atendimentoSelecionado" class="flex-1 flex flex-col">
+                <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+                  <div>
+                    <h3 class="font-semibold text-gray-900 dark:text-white" x-text="atendimentoSelecionado.paciente || atendimentoSelecionado.contato_nome"></h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400" x-text="atendimentoSelecionado.arquivo_nome || 'Sem arquivo'"></p>
+                  </div>
+                  <div class="flex gap-2">
+                    <button x-show="atendimentoSelecionado.status === 'recebido'" @click="solicitarAnalise()" class="px-3 py-1.5 rounded bg-brand-600 hover:bg-brand-700 text-white text-xs">Analisar com IA</button>
+                    <button x-show="atendimentoSelecionado.status === 'analisado'" @click="aprovarAtendimento()" class="px-3 py-1.5 rounded bg-saudavel-600 hover:bg-saudavel-700 text-white text-xs">Aprovar protocolo</button>
+                    <button x-show="atendimentoSelecionado.status === 'aprovado'" @click="enviarPaciente()" class="px-3 py-1.5 rounded bg-brand-600 hover:bg-brand-700 text-white text-xs">Enviar ao paciente</button>
+                  </div>
+                </div>
+
+                <div class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 overflow-y-auto">
+                  <!-- PDF -->
+                  <div class="col-span-1 md:col-span-1 flex flex-col">
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Resultado — Bio Ressonância Magnética Quântica (PDF)</p>
+                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-900/50 flex items-center justify-center relative">
+                      <a :href="atendimentoSelecionado.arquivo_pdf_url" target="_blank" class="w-full h-full flex flex-col items-center justify-center p-4">
+                        <i data-lucide="file-text" class="w-12 h-12 text-gray-400 mb-2"></i>
+                        <span class="text-sm text-gray-600 dark:text-gray-300">Abrir PDF</span>
+                      </a>
+                      <div class="absolute top-2 right-2 bg-white/90 dark:bg-gray-800/90 px-2 py-1 rounded text-[10px] text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-600">
+                        Clique para abrir
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Análise IA -->
+                  <div class="col-span-1 md:col-span-1 flex flex-col">
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Análise da IA (Especialista Saúde Integrativa)</p>
+                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado.analise_ia || 'Ainda não analisado.'"></div>
+                  </div>
+
+                  <!-- Protocolo -->
+                  <div class="col-span-1 md:col-span-1 flex flex-col">
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Protocolo Integrativo Sugerido</p>
+                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado.protocolo_sugerido || '—'"></div>
+                  </div>
+
+                  <!-- Alimentação -->
+                  <div class="col-span-1 md:col-span-1 flex flex-col">
+                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Sugestão Alimentar</p>
+                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado.alimentacao_sugerida || '—'"></div>
+                  </div>
+                </div>
+
+                <!-- Chat com IA -->
+                <div class="border-t border-gray-200 dark:border-gray-700 flex flex-col h-96">
+                  <div class="p-3 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30">
+                    <p class="text-xs font-medium text-gray-700 dark:text-gray-300">Chat com a IA — fale diretamente com a especialista em saúde integrativa</p>
+                  </div>
+                  <div class="flex-1 overflow-y-auto p-3 space-y-3">
+                    <template x-for="msg of chatClinico" :key="msg.id">
+                      <div :class="msg.remetente === 'usuario' ? 'flex justify-end' : msg.remetente === 'ia' ? 'flex justify-start' : 'flex justify-start'" class="mb-1">
+                        <div :class="msg.remetente === 'usuario' ? 'bg-brand-600 text-white' : msg.remetente === 'ia' ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white' : 'bg-gray-200 dark:bg-gray-600 text-gray-900'" class="px-3 py-2 rounded-xl rounded-tr-none max-w-[85%] text-sm break-words" :class="{'rounded-tl-none': msg.remetente==='usuario', 'rounded-tl-xl': msg.remetente!=='usuario', 'rounded-br-none': msg.remetente==='usuario', 'rounded-bl-xl': msg.remetente!=='usuario'}" x-text="msg.texto"></div>
+                        <span class="text-[10px] text-gray-500 mt-0.5" :class="msg.remetente==='usuario' ? 'ml-auto' : ''" x-text="formatHora(msg.criado_em)"></span>
+                      </div>
+                    </template>
+                    <div x-show="chatClinico.length === 0" class="text-center py-4 text-[11px] text-gray-400">Nenhuma mensagem ainda.</div>
+                  </div>
+                  <div class="p-3 border-t border-gray-200 dark:border-gray-700 flex gap-2 bg-white dark:bg-gray-800">
+                    <input type="text" x-model="novaMsgClinico" placeholder="Digite para a IA..." class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                    <button @click="enviarMsgClinico()" :disabled="!novaMsgClinico.trim()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm disabled:opacity-50">Enviar</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal novo atendimento clínico -->
+          <div x-show="modalAtendimentoAberto" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm" @click.self="modalAtendimentoAberto=false">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl w-full max-w-md mx-4">
+              <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Novo atendimento clínico</h3>
+              <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Envie o PDF do resultado de bio ressonância magnética quântica.</p>
+              <div class="space-y-3">
+                <select x-model="novoAtendimento.contato_id" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="">Selecionar contato/paciente</option>
+                  <option x-for="c of contatos" :value="c.id" x-text="c.nome || c.telefone"></option>
+                </select>
+                <input x-model="novoAtendimento.paciente" placeholder="Nome do paciente" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <label class="block px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg cursor-pointer">
+                  <input type="file" accept="application/pdf" x-on:change="selecionarPDF" class="sr-only"/>
+                  <span class="text-sm text-gray-700 dark:text-gray-200">Anexar PDF (bio ressonância)</span>
+                  <span x-show="nomePDF" class="ml-2 text-xs text-brand-600" x-text="nomePDF"></span>
+                </label>
+              </div>
+              <div class="mt-6 flex gap-3">
+                <button @click="criarAtendimentoClinico()" :disabled="!novoAtendimento.paciente || !arquivoPDF" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium disabled:opacity-60">Criar atendimento</button>
+                <button @click="modalAtendimentoAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+      </div>
+    </main>
+
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

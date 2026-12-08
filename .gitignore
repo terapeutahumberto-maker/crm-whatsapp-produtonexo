@@ -1,0 +1,55 @@
+# Dependências
+node_modules/
+npm-debug.log
+yarn-debug.log
+yarn-error.log
+package-lock.json
+
+# Banco de dados local (SQLite/JSON)
+data/*.json
+data/*.db
+data/*.sqlite
+*.sqlite3
+
+# Sessões do WhatsApp
+sessions/
+*.session
+
+# Uploads
+uploads/
+
+# Variáveis de ambiente
+.env
+.env.local
+.env.*.local
+
+# Build
+dist/
+build/
+.next/
+out/
+
+# Logs
+*.log
+server_*.out
+server_*.err
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Temp
+.tmp-*
+*.tmp
+
+# Mac
+__MACOSX/
+.DS_Store
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
