@@ -13,14 +13,16 @@ const COOKIE = 'crm_sessao';
 const DURACAO_MS = 12 * 60 * 60 * 1000;
 const SEGREDO_PADRAO = 'crm_whatsapp_2026_produtonexo_mudar_em_producao';
 
+function ehExemplo(v) { return /^troque_/i.test(String(v || '')); }
+
 let segredo = process.env.SESSION_SECRET;
-if (!segredo || segredo === SEGREDO_PADRAO || segredo.length < 16) {
+if (!segredo || segredo === SEGREDO_PADRAO || segredo.length < 16 || ehExemplo(segredo)) {
   segredo = crypto.randomBytes(32).toString('hex');
   console.warn('[Auth] SESSION_SECRET ausente ou fraco no .env: usando um segredo temporário (as sessões caem quando o servidor reinicia).');
 }
 
 function usuarioEsperado() { return process.env.CRM_USUARIO || 'admin'; }
-function senhaConfigurada() { return !!process.env.CRM_SENHA; }
+function senhaConfigurada() { return !!process.env.CRM_SENHA && !ehExemplo(process.env.CRM_SENHA); }
 
 function assinar(texto) {
   return crypto.createHmac('sha256', segredo).update(texto).digest('base64url');
@@ -72,19 +74,24 @@ function cookieSeguro(req) {
   return req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
 }
 
-// Bloqueio de força bruta: 5 erros por IP = 15 minutos de espera.
+// Bloqueio de força bruta: 5 erros por IP = 15 minutos de espera; 10 erros no total (qualquer IP) = 15 minutos.
 const tentativas = new Map();
-function bloqueadoAte(ip) {
-  const t = tentativas.get(ip);
+const GLOBAL = '__todas__';
+function bloqueadoChave(chave, limite) {
+  const t = tentativas.get(chave);
   if (!t) return 0;
-  if (t.n >= 5 && Date.now() - t.ts < 15 * 60 * 1000) return t.ts + 15 * 60 * 1000;
-  if (Date.now() - t.ts >= 15 * 60 * 1000) tentativas.delete(ip);
+  if (t.n >= limite && Date.now() - t.ts < 15 * 60 * 1000) return t.ts + 15 * 60 * 1000;
+  if (Date.now() - t.ts >= 15 * 60 * 1000) tentativas.delete(chave);
   return 0;
 }
+function bloqueadoAte(ip) { return bloqueadoChave(ip, 5) || bloqueadoChave(GLOBAL, 10); }
 function registrarErro(ip) {
-  const t = tentativas.get(ip) || { n: 0, ts: 0 };
-  t.n += 1; t.ts = Date.now();
-  tentativas.set(ip, t);
+  [ip, GLOBAL].forEach(k => {
+    const t = tentativas.get(k) || { n: 0, ts: 0 };
+    if (Date.now() - t.ts >= 15 * 60 * 1000) { t.n = 0; }
+    t.n += 1; t.ts = Date.now();
+    tentativas.set(k, t);
+  });
 }
 
 function rotas(express) {
@@ -109,6 +116,7 @@ function rotas(express) {
       return res.status(401).json({ erro: 'Usuário ou senha inválidos.' });
     }
     tentativas.delete(ip);
+    tentativas.delete(GLOBAL);
     const partes = [`${COOKIE}=${criarToken(usuarioEsperado())}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${DURACAO_MS / 1000}`];
     if (cookieSeguro(req)) partes.push('Secure');
     res.setHeader('Set-Cookie', partes.join('; '));
@@ -124,10 +132,11 @@ function rotas(express) {
 }
 
 // Rotas da API que ficam abertas (a Meta chama o webhook sem cookie).
-const ABERTAS = [/^\/api\/auth\//, /^\/api\/whatsapp\/webhook\/oficial\/?$/];
+// Este filtro é montado com app.use('/api', ...): o Express casa '/api' sem diferenciar
+// maiúsculas, então '/API/...' também passa por aqui. req.path já vem sem o '/api'.
+const ABERTAS = [/^\/auth\//i, /^\/whatsapp\/webhook\/oficial\/?$/i];
 
 function exigirLogin(req, res, next) {
-  if (!req.path.startsWith('/api/')) return next();
   if (ABERTAS.some(r => r.test(req.path))) return next();
   if (sessaoDe(req)) return next();
   res.status(401).json({ erro: 'Faça login para continuar.' });

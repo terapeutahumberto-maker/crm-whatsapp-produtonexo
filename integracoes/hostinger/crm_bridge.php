@@ -160,6 +160,19 @@ function agenda_transacao(callable $fn): array {
 
 function so_digitos(string $s): string { return (string)preg_replace('/\D+/', '', $s); }
 
+/** Telefone brasileiro sem DDI (10 ou 11 dígitos) ganha o 55, como a Lívia grava. */
+function normalizar_fone(string $s): string {
+    $d = so_digitos($s);
+    if ((strlen($d) === 10 || strlen($d) === 11) && strpos($d, '55') !== 0) return '55' . $d;
+    return $d;
+}
+
+/** Aceita só data/hora que existem de verdade (ex.: recusa 99:99 ou 31/02). */
+function data_hora_valida(string $data, string $hora): bool {
+    $dt = DateTime::createFromFormat('!Y-m-d H:i', $data . ' ' . $hora);
+    return $dt !== false && $dt->format('Y-m-d H:i') === $data . ' ' . $hora;
+}
+
 /** Mesmas regras do painel agenda.vetornexo.com.br: conflito de 30 min na mesma cidade e dia travado. */
 function checar_horario(array $dados, string $cidade, string $inicio, string $ignorarId = ''): ?string {
     $novoIni = new DateTime($inicio);
@@ -215,7 +228,7 @@ function executar_acao(array $in, array $cfg): array {
     if ($acao === 'bloquear' || $acao === 'desbloquear') {
         $data = (string)($in['data'] ?? '');
         $cidade = strtolower(trim((string)($in['cidade'] ?? '')));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data)) return ['ok' => false, 'erro' => 'Data inválida.'];
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) || !data_hora_valida($data, '00:00')) return ['ok' => false, 'erro' => 'Data inválida.'];
         if ($cidade !== '' && !in_array($cidade, CIDADES_MANUAIS, true)) return ['ok' => false, 'erro' => 'Cidade inválida.'];
         return agenda_transacao(function (array $d) use ($acao, $data, $cidade, $in) {
             if ($acao === 'bloquear') {
@@ -239,13 +252,13 @@ function executar_acao(array $in, array $cfg): array {
 
     if ($acao === 'novo') {
         $nome = mb_substr(trim((string)($in['nome'] ?? '')), 0, 120);
-        $fone = so_digitos((string)($in['telefone'] ?? ''));
+        $fone = normalizar_fone((string)($in['telefone'] ?? ''));
         $cidade = strtolower(trim((string)($in['cidade'] ?? '')));
         $data = (string)($in['data'] ?? '');
         $hora = substr((string)($in['hora'] ?? ''), 0, 5);
         $tipo = strtolower(trim((string)($in['tipo'] ?? 'consulta')));
         if ($nome === '') return ['ok' => false, 'erro' => 'Falta o nome.'];
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) || !preg_match('/^\d{2}:\d{2}$/', $hora)) return ['ok' => false, 'erro' => 'Data ou hora inválida.'];
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) || !preg_match('/^\d{2}:\d{2}$/', $hora) || !data_hora_valida($data, $hora)) return ['ok' => false, 'erro' => 'Data ou hora inválida.'];
         if (!in_array($cidade, CIDADES_MANUAIS, true)) return ['ok' => false, 'erro' => 'Escolha a cidade (Gandu ou Camamu).'];
         if (!isset(VALORES[$tipo])) return ['ok' => false, 'erro' => 'Tipo inválido (consulta ou acompanhamento).'];
         $inicio = $data . ' ' . $hora;
@@ -289,6 +302,7 @@ function executar_acao(array $in, array $cfg): array {
         foreach ($d['agendamentos'] as $i => $a) {
             if ((string)($a['id'] ?? '') !== $id) continue;
             if ($acao === 'cancelar') {
+                if (($a['status'] ?? '') === 'cancelado') return [null, ['ok' => true, 'mensagem' => 'Já estava cancelado.']];
                 $d['agendamentos'][$i]['status'] = 'cancelado';
                 $d['agendamentos'][$i]['cancelado_em'] = date('c');
                 if (!empty($in['avisar']) && $podeAvisar) $avisarDepois = $a;
@@ -296,7 +310,9 @@ function executar_acao(array $in, array $cfg): array {
             }
             if ($acao === 'confirmar') {
                 if (($a['status'] ?? '') === 'cancelado') {
-                    $problema = checar_horario($d, strtolower((string)($a['cidade'] ?? '')), (string)$a['inicio'], $id);
+                    try {
+                        $problema = checar_horario($d, strtolower((string)($a['cidade'] ?? '')), (string)$a['inicio'], $id);
+                    } catch (Exception $e) { $problema = 'Horário salvo nesse agendamento é inválido.'; }
                     if ($problema !== null) return [null, ['ok' => false, 'erro' => $problema]];
                 }
                 $d['agendamentos'][$i]['status'] = 'confirmado';

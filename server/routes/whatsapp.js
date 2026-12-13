@@ -221,14 +221,25 @@ function processarAutomacao(texto, telefone, jaConhecido) {
     const h = agora.getHours();
     const fora = db.prepare("SELECT * FROM automacao WHERE tipo='fora_horario' AND ativo=1 LIMIT 1").get();
     if (fora && (h < 8 || h > 22)) return fora.resposta;
-    const contatoExistente = db.prepare('SELECT * FROM contacts WHERE telefone=?').get(telefone);
     const boas = db.prepare("SELECT * FROM automacao WHERE tipo='boas_vindas' AND ativo=1 LIMIT 1").get();
-    if (boas && !contatoExistente) return boas.resposta;
+    if (boas && !jaConhecido) return boas.resposta;
     return null;
   } catch (e) { return null; }
 }
 
-router.post('/webhook/oficial', express.json(), (req, res) => {
+// Confere a assinatura da Meta (X-Hub-Signature-256) quando WHATSAPP_APP_SECRET estiver no .env.
+function assinaturaMetaOk(req) {
+  const segredo = process.env.WHATSAPP_APP_SECRET;
+  if (!segredo) return true;
+  const recebida = String(req.headers['x-hub-signature-256'] || '');
+  if (!recebida.startsWith('sha256=') || !req.rawBody) return false;
+  const esperada = 'sha256=' + require('crypto').createHmac('sha256', segredo).update(req.rawBody).digest('hex');
+  const a = Buffer.from(recebida); const b = Buffer.from(esperada);
+  return a.length === b.length && require('crypto').timingSafeEqual(a, b);
+}
+
+router.post('/webhook/oficial', (req, res) => {
+  if (!assinaturaMetaOk(req)) return res.sendStatus(403);
   const body = req.body;
   try {
     const entry = body.entry?.[0];

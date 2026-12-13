@@ -31,7 +31,7 @@ Não existe um único repositório open-source que una **WhatsApp (QR ou API ofi
 crm-whatsapp/
 ├── server/
 │   ├── index.js          # Express + Socket.io + rotas + servidor HTTP
-│   ├── db.js             # SQLite local (better-sqlite3), schema e seeds
+│   ├── db.js             # SQLite local (sql.js), schema, migração e seeds
 │   ├── routes/           # API REST por módulo (contacts, messages, kanban, agenda, financeiro, catalogo, automacao, clinico, ia, whatsapp, settings, dashboard)
 │   └── ...
 ├── public/
@@ -47,7 +47,7 @@ crm-whatsapp/
 ```
 
 ### Stack escolhida
-- **Backend:** Node.js + Express + SQLite (`better-sqlite3`) — zero configuração externa, roda em qualquer PC/VPS, dados locais.
+- **Backend:** Node.js + Express + SQLite (`sql.js`) — zero configuração externa, roda em qualquer PC/VPS, dados locais.
 - **Tempo real:** Socket.io — quando um módulo muda (ex: card movido no Kanban), os outros módulos (dashboard, financeiro) são notificados **sem recarregar a página**.
 - **Frontend:** HTML único (SPA com hash), Alpine.js para reatividade, Tailwind CSS para visual moderno, Lucide para ícones. Não requer build step.
 - **Banco de dados:** SQLite em arquivo local (`data/crm.db`, via `sql.js`, sem compilação). Backup = copiar o arquivo. Um `data/crm.json` antigo é importado sozinho na primeira subida.
@@ -148,6 +148,7 @@ npm install
 
 # 3. Configure o ambiente
 copy .env.example .env
+# Troque obrigatoriamente CRM_SENHA e SESSION_SECRET (valores que começam com "troque_" são recusados)
 # Edite o .env com suas chaves de IA e do WhatsApp
 
 # 4. Inicie o servidor

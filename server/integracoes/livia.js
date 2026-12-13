@@ -22,7 +22,7 @@
 const { v4: uuidv4 } = require('uuid');
 const { db } = require('../db');
 
-const VALORES = { consulta: 250, acompanhamento: 100, hipnose: 300 };
+const VALORES = { consulta: 250, acompanhamento: 100 };
 const ORDEM_COLUNAS = { col_novo: 0, col_contato: 1, col_proposta: 2, col_negociacao: 3, col_fechado: 4, col_perdido: 5 };
 
 const estado = {
@@ -72,6 +72,12 @@ async function chamar(rota, { metodo = 'GET', corpo = null, query = {} } = {}) {
 
 // --------------------------------------------------------------- utilidades
 const soDigitos = s => String(s || '').replace(/\D+/g, '');
+/** Telefone brasileiro sem DDI (10 ou 11 dígitos) ganha o 55 na frente, como a Lívia grava. */
+function normalizarTelefone(s) {
+  const d = soDigitos(s);
+  if ((d.length === 10 || d.length === 11) && !d.startsWith('55')) return '55' + d;
+  return d;
+}
 const agoraIso = () => new Date().toISOString();
 
 /** "2026-10-29 08:00" (horário da Bahia, como a Lívia grava) -> "2026-10-29T08:00" (formato do CRM). */
@@ -90,7 +96,7 @@ function statusParaCrm(a) {
 }
 
 function garantirContato(telefone, nome, fonte, cidade) {
-  const tel = soDigitos(telefone);
+  const tel = normalizarTelefone(telefone);
   if (!tel) return null;
   const existente = db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(tel);
   const agora = agoraIso();
@@ -401,6 +407,6 @@ function parar() { if (timer) clearInterval(timer); timer = null; }
 
 module.exports = {
   ativo, chamar, sincronizar, sincronizarAgenda, sincronizarConversas, acaoAgenda, status, iniciar, parar,
-  sincronizarFinanceiro, bloqueios: () => estado.bloqueios, VALORES,
+  sincronizarFinanceiro, bloqueios: () => estado.bloqueios, VALORES, normalizarTelefone,
   _inicioParaCrm: inicioParaCrm, _statusParaCrm: statusParaCrm
 };

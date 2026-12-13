@@ -22,10 +22,11 @@ const io = new Server(server, {
 io.use(auth.socketAuth);
 
 // Middlewares
-app.set('trust proxy', 1);
+// Só confie no cabeçalho X-Forwarded-For quando houver proxy na frente (Nginx/Cloudflare): TRUST_PROXY=1
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
 const origensPermitidas = String(process.env.CORS_ORIGENS || '').split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors({ origin: origensPermitidas.length ? origensPermitidas : false, credentials: true }));
-app.use(express.json({ limit: '20mb' }));
+app.use(express.json({ limit: '20mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
 // Arquivos estáticos (frontend)
@@ -33,7 +34,7 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 // Login: tudo em /api exige sessão (menos /api/auth e o webhook da Meta)
 app.use('/api/auth', auth.rotas(express));
-app.use(auth.exigirLogin);
+app.use('/api', auth.exigirLogin);
 
 // ============================================================================
 // SOCKET.IO — atualizações em tempo real entre módulos (sem recarregar página)

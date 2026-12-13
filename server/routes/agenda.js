@@ -43,6 +43,7 @@ router.post('/', async (req, res) => {
     const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(contato_id);
     if (c) { paciente = paciente || c.nome; telefone = telefone || c.telefone; }
   }
+  if (telefone) telefone = livia.normalizarTelefone(telefone);
 
   // Com a Lívia ligada, a agenda da Hostinger é a única agenda: o CRM lança lá e depois espelha.
   if (livia.ativo() && !b.somente_crm) {
@@ -55,7 +56,10 @@ router.post('/', async (req, res) => {
         data, hora: String(hora).slice(0, 5), tipo, observacoes: observacoes || '' });
       if (!r.ok) return res.status(422).json({ erro: r.erro || 'A agenda da Lívia recusou o horário.' });
       const row = r.agendamento ? db.prepare('SELECT * FROM agenda WHERE livia_id=?').get(r.agendamento.id) : null;
-      if (row && forma_pagamento) db.prepare('UPDATE agenda SET forma_pagamento=? WHERE id=?').run(forma_pagamento, row.id);
+      if (row && forma_pagamento) {
+        db.prepare('UPDATE agenda SET forma_pagamento=? WHERE id=?').run(forma_pagamento, row.id);
+        db.prepare("UPDATE financeiro SET forma_pagamento=? WHERE referencia_id=? AND tipo='receber'").run(forma_pagamento, row.id);
+      }
       emit('agenda', 'consulta:criada', row);
       emit('financeiro', 'conta:criada');
       return res.status(201).json({ id: row ? row.id : null, livia_id: r.agendamento ? r.agendamento.id : null, mensagem: r.mensagem });

@@ -194,10 +194,9 @@ async function init() {
   migrarColunas();
   importarJsonAntigo();
 
-  // Seed: colunas do kanban
-  const cols = db.prepare('SELECT COUNT(*) AS c FROM kanban_columns').get();
-  if (!cols || cols.c === 0) {
-    const ins = db.prepare('INSERT INTO kanban_columns (id, titulo, cor, posicao) VALUES (?, ?, ?, ?)');
+  // Seed: colunas padrão do kanban (a integração com a Lívia usa estes ids)
+  {
+    const ins = db.prepare('INSERT OR IGNORE INTO kanban_columns (id, titulo, cor, posicao) VALUES (?, ?, ?, ?)');
     [['col_novo', 'Novo Lead', '#10b981', 0], ['col_contato', 'Em Contato', '#3b82f6', 1],
      ['col_proposta', 'Proposta Enviada', '#f59e0b', 2], ['col_negociacao', 'Negociação', '#8b5cf6', 3],
      ['col_fechado', 'Fechado / Ganho', '#22c55e', 4], ['col_perdido', 'Perdido', '#ef4444', 5]]
