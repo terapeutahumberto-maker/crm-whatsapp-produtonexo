@@ -98,7 +98,13 @@ function statusParaCrm(a) {
 function garantirContato(telefone, nome, fonte, cidade) {
   const tel = normalizarTelefone(telefone);
   if (!tel) return null;
-  const existente = db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(tel);
+  // procura também o número salvo sem o 55 (cadastro manual antigo) e passa a usar o com 55
+  const sem55 = tel.startsWith('55') ? tel.slice(2) : null;
+  let existente = db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(tel);
+  if (!existente && sem55) {
+    existente = db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(sem55);
+    if (existente) db.prepare('UPDATE contacts SET telefone=? WHERE id=?').run(tel, existente.id);
+  }
   const agora = agoraIso();
   if (existente) {
     const nomeAtual = String(existente.nome || '');
@@ -156,7 +162,7 @@ function sincronizarFinanceiro(agendaRow) {
 function aplicarAgendamento(a) {
   const liviaId = String(a.id || '');
   if (!liviaId) return { mudou: false };
-  const tel = soDigitos(a.telefone);
+  const tel = normalizarTelefone(a.telefone);
   const cidade = String(a.cidade || '').toLowerCase() || null;
   const contatoId = garantirContato(tel, String(a.nome || '').trim(), 'livia', cidade);
   const tipo = String(a.tipo || 'consulta').toLowerCase();
@@ -240,6 +246,11 @@ function atualizarCard(conversa, conv, contatoId, nomeExibicao) {
     return true;
   }
   let mudou = false;
+  const tituloNovo = `Lívia: ${nomeExibicao}`;
+  if (card.titulo !== tituloNovo && /^Lívia: (conversa [0-9a-f]{6}|\d+)$/.test(card.titulo || '')) {
+    db.prepare('UPDATE kanban_cards SET titulo=? WHERE id=?').run(tituloNovo, card.id);
+    mudou = true;
+  }
   if (contatoId && !card.contato_id) {
     db.prepare('UPDATE kanban_cards SET contato_id=? WHERE id=?').run(contatoId, card.id);
     mudou = true;
@@ -258,7 +269,7 @@ function atualizarCard(conversa, conv, contatoId, nomeExibicao) {
 function aplicarConversa(conv) {
   const hash = String(conv.hash || '');
   if (!/^[0-9a-f]{40}$/.test(hash)) return { mudou: false };
-  const tel = soDigitos(conv.telefone);
+  const tel = normalizarTelefone(conv.telefone);
   const nome = String(conv.nome || '').trim();
   const cidade = String(conv.cidade || '').toLowerCase() || null;
   const contatoId = tel ? garantirContato(tel, nome, 'livia', cidade) : null;
@@ -317,9 +328,21 @@ async function sincronizarConversas() {
   const salvo = db.prepare("SELECT valor FROM settings WHERE chave='livia_conv_desde'").get();
   const dias = Number(process.env.LIVIA_DIAS_HISTORICO || 60);
   const desde = salvo ? Math.max(0, Number(salvo.valor) - 120) : Math.floor(Date.now() / 1000) - dias * 86400;
-  const resp = await chamar('conversas', { query: { desde, limite: 500 } });
-  if (!resp.ok) throw new Error(`Ponte da Lívia recusou a leitura das conversas: ${resp.erro || 'erro'}`);
-  const lista = Array.isArray(resp.conversas) ? resp.conversas : [];
+  // Páginas em ordem do mais antigo para o mais novo, até vir uma página incompleta (nada fica de fora).
+  const LIMITE = 200;
+  const lista = [];
+  const vistos = new Set();
+  let cursor = desde;
+  for (let pagina = 0; pagina < 50; pagina++) {
+    const resp = await chamar('conversas', { query: { desde: cursor, limite: LIMITE, ordem: 'asc' } });
+    if (!resp.ok) throw new Error(`Ponte da Lívia recusou a leitura das conversas: ${resp.erro || 'erro'}`);
+    const pag = Array.isArray(resp.conversas) ? resp.conversas : [];
+    let novosNaPagina = 0;
+    for (const c of pag) { if (!vistos.has(c.hash)) { vistos.add(c.hash); lista.push(c); novosNaPagina++; } }
+    if (pag.length < LIMITE || !novosNaPagina) break;
+    const ultimo = Number(pag[pag.length - 1].mtime) || cursor;
+    cursor = ultimo > cursor ? ultimo : cursor + 1;
+  }
   let novas = 0; let alteradas = 0; let cards = 0; let maior = salvo ? Number(salvo.valor) : 0;
   const aplicar = db.transaction(() => {
     for (const c of lista) {

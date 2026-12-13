@@ -251,6 +251,8 @@ function executar_acao(array $in, array $cfg): array {
     }
 
     if ($acao === 'novo') {
+        if (isset($in['nome']) && !is_string($in['nome'])) return ['ok' => false, 'erro' => 'Nome inválido.'];
+        if (isset($in['telefone']) && !is_string($in['telefone']) && !is_int($in['telefone'])) return ['ok' => false, 'erro' => 'Telefone inválido.'];
         $nome = mb_substr(trim((string)($in['nome'] ?? '')), 0, 120);
         $fone = normalizar_fone((string)($in['telefone'] ?? ''));
         $cidade = strtolower(trim((string)($in['cidade'] ?? '')));
@@ -258,6 +260,7 @@ function executar_acao(array $in, array $cfg): array {
         $hora = substr((string)($in['hora'] ?? ''), 0, 5);
         $tipo = strtolower(trim((string)($in['tipo'] ?? 'consulta')));
         if ($nome === '') return ['ok' => false, 'erro' => 'Falta o nome.'];
+        if ($fone !== '' && strlen($fone) < 12) return ['ok' => false, 'erro' => 'Telefone incompleto (use DDD + número).'];
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) || !preg_match('/^\d{2}:\d{2}$/', $hora) || !data_hora_valida($data, $hora)) return ['ok' => false, 'erro' => 'Data ou hora inválida.'];
         if (!in_array($cidade, CIDADES_MANUAIS, true)) return ['ok' => false, 'erro' => 'Escolha a cidade (Gandu ou Camamu).'];
         if (!isset(VALORES[$tipo])) return ['ok' => false, 'erro' => 'Tipo inválido (consulta ou acompanhamento).'];
@@ -265,8 +268,11 @@ function executar_acao(array $in, array $cfg): array {
         return agenda_transacao(function (array $d) use ($nome, $fone, $cidade, $inicio, $tipo, $in) {
             $problema = checar_horario($d, $cidade, $inicio);
             if ($problema !== null) return [null, ['ok' => false, 'erro' => $problema]];
+            $ids = [];
+            foreach ($d['agendamentos'] as $x) { $ids[(string)($x['id'] ?? '')] = true; }
+            do { $novoId = 'AG' . date('ymdHis') . (string)random_int(1000, 9999); } while (isset($ids[$novoId]));
             $novo = [
-                'id' => 'AG' . date('ymdHis') . (string)random_int(100, 999),
+                'id' => $novoId,
                 'nome' => $nome,
                 'telefone' => $fone,
                 'cidade' => $cidade,
@@ -320,6 +326,7 @@ function executar_acao(array $in, array $cfg): array {
                 return [$d, ['ok' => true, 'mensagem' => 'Confirmado.', 'agendamento' => $d['agendamentos'][$i]]];
             }
             if ($acao === 'atendido') {
+                if (($a['status'] ?? '') === 'cancelado') return [null, ['ok' => false, 'erro' => 'Consulta cancelada: confirme de novo antes de marcar atendido.']];
                 $d['agendamentos'][$i]['status'] = 'atendido';
                 $d['agendamentos'][$i]['atendido_em'] = date('c');
                 return [$d, ['ok' => true, 'mensagem' => 'Marcado como atendido.', 'agendamento' => $d['agendamentos'][$i]]];
@@ -359,7 +366,7 @@ function texto_msg($c): string {
     return trim($c);
 }
 
-function listar_conversas(int $desde, int $limite): array {
+function listar_conversas(int $desde, int $limite, bool $asc = false): array {
     $dir = BRIDGE_DIR_DATA . '/leads';
     if (!is_dir($dir)) return [];
 
@@ -381,7 +388,7 @@ function listar_conversas(int $desde, int $limite): array {
         if ($mt < $desde) continue;
         $arqs[$f] = $mt;
     }
-    arsort($arqs);
+    if ($asc) asort($arqs); else arsort($arqs);
     $arqs = array_slice($arqs, 0, $limite, true);
 
     $saida = [];
@@ -447,7 +454,8 @@ if (!defined('BRIDGE_SEM_ROTAS')) {
     if ($r === 'conversas' && $metodo === 'GET') {
         $desde = max(0, (int)($_GET['desde'] ?? 0));
         $limite = min(500, max(1, (int)($_GET['limite'] ?? 200)));
-        responder(200, ['ok' => true, 'conversas' => listar_conversas($desde, $limite)]);
+        $asc = (string)($_GET['ordem'] ?? '') === 'asc';
+        responder(200, ['ok' => true, 'conversas' => listar_conversas($desde, $limite, $asc)]);
     }
 
     if ($r === 'acao' && $metodo === 'POST') {

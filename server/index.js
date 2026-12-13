@@ -104,7 +104,7 @@ init().then(() => server.listen(PORT, HOST, () => {
   console.log(`  Rede:   http://${HOST === '0.0.0.0' ? 'SEU_IP' : HOST}:${PORT}`);
   console.log(`  Banco:  ${db.path}`);
   console.log(`================================================`);
-  if (!process.env.CRM_SENHA) console.warn('[Auth] ATENÇÃO: defina CRM_SENHA no .env, senão ninguém consegue entrar no CRM.');
+  if (!auth.senhaConfigurada()) console.warn('[Auth] ATENÇÃO: defina uma CRM_SENHA de verdade no .env (sem o "troque_"), senão ninguém consegue entrar no CRM.');
   require('./integracoes/livia').iniciar();
 })).catch(e => {
   console.error('[DB] não consegui abrir o banco:', e);

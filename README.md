@@ -73,7 +73,7 @@ Indicadores atualizados em tempo real:
 - Atividade recente (últimas mensagens)
 
 ### 3. Inbox de atendimento
-Lista de conversas do WhatsApp com contador de não lidas. Ao clicar, abre o chat. Mensagens enviadas pelo CRM são gravadas e, se o WhatsApp estiver conectado, encaminhadas ao paciente. Se o paciente responder, a mensagem entra no inbox e atende a **Lívia** (atendente humana — você/equipe).
+Lista de conversas do WhatsApp com contador de não lidas. Ao clicar, abre o chat. Mensagens enviadas pelo CRM são gravadas e, se o WhatsApp estiver conectado, encaminhadas ao paciente. Se o paciente responder, a mensagem entra no inbox. As conversas da **Lívia** (atendente de IA no WhatsApp) também aparecem aqui, marcadas, só para acompanhar: quem responde nelas é a Lívia, e quando ela passa para humano é você ou a equipe que assume pelo WhatsApp dela.
 
 ### 4. Contatos (ficha completa)
 Nome, telefone, e-mail, cidade, estado, CPF/CNPJ, tag, observações e avatar. Cada contato gera uma conversa no inbox. Busca em tempo real.
@@ -176,7 +176,7 @@ O servidor inicia em `0.0.0.0`, então é acessível por outros dispositivos na 
 - As chaves de IA são **suas** e ficam apenas no seu `.env` local. Nunca são enviadas para nenhum servidor externo além das APIs oficiais das provedoras (OpenAI/Anthropic/Google).
 - O banco é um arquivo SQLite local. Faça backup copiando `data/crm.db`.
 - O CRM exige login. Usuário e senha ficam no `.env` (`CRM_USUARIO` e `CRM_SENHA`); sem `CRM_SENHA` ninguém entra.
-- Defina um `SESSION_SECRET` longo e aleatório. Cinco senhas erradas seguidas bloqueiam o IP por 15 minutos.
+- Defina um `SESSION_SECRET` longo e aleatório. Cinco senhas erradas seguidas bloqueiam aquele endereço (IP) por 15 minutos; os outros endereços continuam entrando normalmente.
 - Só o webhook da Meta (`/api/whatsapp/webhook/oficial`) fica aberto sem login.
 
 ---
