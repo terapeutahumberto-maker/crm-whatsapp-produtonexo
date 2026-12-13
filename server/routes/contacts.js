@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
-const { db } = require('../db');
+const { db, acharContatoPorTelefone } = require('../db');
 const { normalizarTelefone } = require('../integracoes/livia');
 
 function getIo() { return global.__crmIo; }
@@ -33,7 +33,7 @@ router.get('/:id', (req, res) => {
 router.post('/', (req, res) => {
   const { nome, email, cidade, estado, cpf_cnpj, observacoes, fonte, tag, avatar_url } = req.body;
   const telefone = req.body.telefone ? normalizarTelefone(req.body.telefone) : null;
-  if (telefone && db.prepare('SELECT id FROM contacts WHERE telefone = ?').get(telefone)) {
+  if (telefone && acharContatoPorTelefone(telefone)) {
     return res.status(409).json({ erro: 'Já existe um contato com esse telefone.' });
   }
   const id = uuidv4();
@@ -59,8 +59,8 @@ router.put('/:id', (req, res) => {
   const { nome, email, cidade, estado, cpf_cnpj, observacoes, tag, avatar_url } = req.body;
   const telefone = req.body.telefone ? normalizarTelefone(req.body.telefone) : null;
   if (telefone) {
-    const outro = db.prepare('SELECT id FROM contacts WHERE telefone = ? AND id <> ?').get(telefone, req.params.id);
-    if (outro) return res.status(409).json({ erro: 'Já existe outro contato com esse telefone.' });
+    const outro = acharContatoPorTelefone(telefone);
+    if (outro && outro.id !== req.params.id) return res.status(409).json({ erro: 'Já existe outro contato com esse telefone.' });
   }
   const agora = new Date().toISOString();
   const stmt = db.prepare(

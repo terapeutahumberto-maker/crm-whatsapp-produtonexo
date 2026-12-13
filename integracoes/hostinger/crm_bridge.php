@@ -255,6 +255,9 @@ function executar_acao(array $in, array $cfg): array {
         if (isset($in['telefone']) && !is_string($in['telefone']) && !is_int($in['telefone'])) return ['ok' => false, 'erro' => 'Telefone inválido.'];
         $nome = mb_substr(trim((string)($in['nome'] ?? '')), 0, 120);
         $fone = normalizar_fone((string)($in['telefone'] ?? ''));
+        foreach (['cidade', 'data', 'hora', 'tipo', 'observacoes'] as $campo) {
+            if (isset($in[$campo]) && !is_string($in[$campo])) return ['ok' => false, 'erro' => 'Campo inválido: ' . $campo . '.'];
+        }
         $cidade = strtolower(trim((string)($in['cidade'] ?? '')));
         $data = (string)($in['data'] ?? '');
         $hora = substr((string)($in['hora'] ?? ''), 0, 5);
@@ -315,6 +318,7 @@ function executar_acao(array $in, array $cfg): array {
                 return [$d, ['ok' => true, 'mensagem' => 'Cancelado.', 'agendamento' => $d['agendamentos'][$i]]];
             }
             if ($acao === 'confirmar') {
+                if (($a['status'] ?? '') === 'atendido') return [null, ['ok' => true, 'mensagem' => 'Essa consulta já foi atendida.']];
                 if (($a['status'] ?? '') === 'cancelado') {
                     try {
                         $problema = checar_horario($d, strtolower((string)($a['cidade'] ?? '')), (string)$a['inicio'], $id);

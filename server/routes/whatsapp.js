@@ -4,7 +4,7 @@ const QRCode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
 const fs = require('fs');
 const path = require('path');
-const { db } = require('../db');
+const { db, acharContatoPorTelefone } = require('../db');
 
 let sock = null;
 let qrCodeData = null;
@@ -76,11 +76,11 @@ router.post('/conectar', async (req, res) => {
         const telefone = msg.key.remoteJid ? msg.key.remoteJid.replace('@s.whatsapp.net', '') : '';
 
         try {
-          const jaConhecido = !!db.prepare('SELECT id FROM contacts WHERE telefone = ?').get(telefone);
+          const jaConhecido = !!acharContatoPorTelefone(telefone);
           const conv = db.prepare("SELECT * FROM conversations WHERE telefone = ? AND (origem IS NULL OR origem <> 'livia')").get(telefone);
           let conversationId = conv ? conv.id : null;
           if (!conversationId) {
-            let contactId = (db.prepare('SELECT id FROM contacts WHERE telefone = ?').get(telefone) || {}).id;
+            let contactId = (acharContatoPorTelefone(telefone) || {}).id;
             if (!contactId) {
               contactId = uuidv4();
               db.prepare(`INSERT INTO contacts (id, nome, telefone, fonte, criado_em, atualizado_em) VALUES (?, ?, ?, 'whatsapp', datetime('now'), datetime('now'))`)
@@ -251,7 +251,7 @@ router.post('/webhook/oficial', (req, res) => {
         const texto = m.text?.body || '';
         const telefone = String(m.from || '').replace(/\D+/g, '');
         if (!telefone) continue;
-        const contatoAntes = db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(telefone);
+        const contatoAntes = acharContatoPorTelefone(telefone);
         let contactId = contatoAntes ? contatoAntes.id : null;
         if (!contactId) {
           contactId = uuidv4();

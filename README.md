@@ -53,7 +53,7 @@ crm-whatsapp/
 - **Banco de dados:** SQLite em arquivo local (`data/crm.db`, via `sql.js`, sem compilação). Backup = copiar o arquivo. Um `data/crm.json` antigo é importado sozinho na primeira subida.
 - **WhatsApp:** duas opções configuráveis via `.env`:
   1. **Leitura de QR (local)** — Baileys, multi-device, escaneie o QR com o WhatsApp do celular.
-  2. **API Oficial (Meta)** — WhatsApp Business Cloud API via webhook (apenas envio; respostas do paciente vão para a Lívia).
+  2. **API Oficial (Meta)** — WhatsApp Business Cloud API via webhook (o CRM envia; as respostas do paciente chegam pelo webhook e entram no inbox do CRM).
 - **IA:** OpenAI (GPT), Anthropic (Claude) e Google (Gemini) — você insere **suas próprias chaves** nas Configurações. O sistema apenas as usa para chamar as APIs.
 - **Pix:** geração de dados Pix e controle de status (pendente/pago) na agenda e no financeiro.
 
@@ -103,13 +103,13 @@ Regras por tipo:
 - Geração de **protocolo integrativo** (suplementos, fitoterápicos, sono, sol, estresse, exercício)
 - Sugestão de **alimentação** para corrigir desequilíbrios
 - Chat direto com a IA dentro do atendimento
-- **Fluxo de aprovação:** recebido → analisado → **aprovado por você** → enviado ao paciente pelo WhatsApp (apenas envio; se o paciente responder, atende a Lívia)
+- **Fluxo de aprovação:** recebido → analisado → **aprovado por você** → enviado ao paciente pelo WhatsApp (se o paciente responder, a resposta entra no inbox do CRM)
 - Disclaimer médico incluído automaticamente
 
 ### 11. Conexão WhatsApp
 - **QR local:** gera o QR code; escaneie com o WhatsApp (Vínculos de dispositivos).
 - **API Oficial:** configura Token e Phone Number ID da Meta; webhook em `/api/whatsapp/webhook/oficial`.
-- Apenas envia mensagens. Se o paciente responder, quem atende é a **Lívia**.
+- O CRM envia mensagens pelo número dele; as respostas entram no inbox. A **Lívia** é outra coisa: atende pelo número dela, na Hostinger (veja a seção da integração).
 
 ### 12. Configurações
 Chaves de IA (OpenAI/Anthropic/Google), provedor e modelo padrão, modo WhatsApp (local/oficial), tema.

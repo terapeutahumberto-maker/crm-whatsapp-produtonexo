@@ -182,6 +182,29 @@ function importarJsonAntigo() {
   }
 }
 
+/** Telefones brasileiros sem DDI (10/11 dígitos) passam a ter o 55, se não houver outro contato com o mesmo número. */
+function padronizarTelefones() {
+  const linhas = db.prepare("SELECT id, telefone FROM contacts WHERE telefone IS NOT NULL AND telefone <> ''").all();
+  for (const l of linhas) {
+    const d = String(l.telefone).replace(/\D+/g, '');
+    const novo = (d.length === 10 || d.length === 11) && !d.startsWith('55') ? '55' + d : d;
+    if (novo === l.telefone || !novo) continue;
+    const outro = db.prepare('SELECT id FROM contacts WHERE telefone = ? AND id <> ?').get(novo, l.id);
+    if (!outro) db.prepare('UPDATE contacts SET telefone=? WHERE id=?').run(novo, l.id);
+  }
+}
+
+/** Acha o contato pelo telefone, com ou sem o 55 na frente. */
+function acharContatoPorTelefone(telefone) {
+  const d = String(telefone || '').replace(/\D+/g, '');
+  if (!d) return undefined;
+  const com55 = (d.length === 10 || d.length === 11) && !d.startsWith('55') ? '55' + d : d;
+  const sem55 = com55.startsWith('55') && (com55.length === 12 || com55.length === 13) ? com55.slice(2) : null;
+  return db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(com55)
+    || (sem55 ? db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(sem55) : undefined)
+    || (d !== com55 ? db.prepare('SELECT * FROM contacts WHERE telefone = ?').get(d) : undefined);
+}
+
 async function init() {
   if (sqlite) return db;
   const dir = path.dirname(DB_PATH);
@@ -193,6 +216,7 @@ async function init() {
   sqlite.exec(SCHEMA);
   migrarColunas();
   importarJsonAntigo();
+  padronizarTelefones();
 
   // Seed: colunas padrão do kanban (a integração com a Lívia usa estes ids)
   {
@@ -222,4 +246,4 @@ async function init() {
   return db;
 }
 
-module.exports = { db, init, save };
+module.exports = { db, init, save, acharContatoPorTelefone };
