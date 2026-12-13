@@ -1,4 +1,6 @@
 const API = window.location.origin;
+// Salas de tempo real (antes esta lista não existia e o painel travava ao abrir)
+const modulos = ['dashboard', 'inbox', 'contatos', 'kanban', 'agenda', 'financeiro', 'catalogo', 'automacao', 'clinico', 'whatsapp', 'settings', 'livia'];
 
 function app() {
   return {
@@ -80,8 +82,52 @@ function app() {
 
     socket: null,
 
+    // Login
+    logado: null,
+    loginUsuario: '',
+    loginSenha: '',
+    loginErro: '',
+
+    // Lívia (agenda e conversas da Hostinger)
+    liviaStatus: { ativo: false },
+    bloqueiosLivia: [],
+    novoBloqueio: { data: '', cidade: '', motivo: '' },
+    sincronizandoLivia: false,
+
     // ---------- Init ----------
     async init() {
+      document.documentElement.classList.toggle('dark', this.tema === 'escuro');
+      try {
+        const r = await fetch(`${API}/api/auth/sessao`, { credentials: 'same-origin' });
+        const s = await r.json();
+        this.logado = !!s.logado;
+        if (s.logado) { this.usuario = s.usuario || this.usuario; return this.iniciarApp(); }
+        if (!s.senha_configurada) this.loginErro = 'Senha do CRM ainda não configurada no servidor (CRM_SENHA).';
+      } catch (e) { this.logado = false; this.loginErro = 'Servidor fora do ar.'; }
+      this.$nextTick(() => lucide.createIcons());
+    },
+    async entrar() {
+      this.loginErro = '';
+      try {
+        const r = await fetch(`${API}/api/auth/login`, {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usuario: this.loginUsuario, senha: this.loginSenha })
+        });
+        const j = await r.json();
+        if (!r.ok) { this.loginErro = j.erro || 'Não foi possível entrar.'; return; }
+        this.loginSenha = '';
+        this.logado = true;
+        this.usuario = j.usuario || this.usuario;
+        this.iniciarApp();
+      } catch (e) { this.loginErro = 'Servidor fora do ar.'; }
+    },
+    async sair() {
+      try { await fetch(`${API}/api/auth/logout`, { method: 'POST', credentials: 'same-origin' }); } catch (e) { /* ignora */ }
+      if (this.socket) { this.socket.disconnect(); this.socket = null; }
+      this.logado = false;
+    },
+
+    async iniciarApp() {
       // Tema
       document.documentElement.classList.toggle('dark', this.tema === 'escuro');
       lucide.createIcons();
@@ -142,6 +188,8 @@ function app() {
       this.socket.on('whatsapp:desconectado', () => { this.waStatus = 'desconectado'; this.qrCode = null; });
       this.socket.on('whatsapp:status', (status) => { this.waStatus = status; });
       this.socket.on('config:atualizada', () => this.carregarSettings());
+      this.socket.on('livia:sincronizada', () => { this.carregarStatusLivia(); this.carregarAgenda(); this.carregarInbox(); this.carregarKanban(); this.carregarFinanceiro(); this.carregarIndicadores(); });
+      this.socket.on('connect_error', (err) => { if (err && err.message === 'nao_autenticado') this.logado = false; });
 
       // Carrega dados iniciais
       this.carregarTudo();
@@ -193,13 +241,19 @@ function app() {
       this.carregarAutomacao();
       this.carregarClinico();
       this.carregarStatusWhatsApp();
+      this.carregarStatusLivia();
     },
 
     // ---------- Util ----------
     async fetchJson(path, opts = {}) {
       const headers = { 'Content-Type': 'application/json', ...opts.headers };
-      const res = await fetch(`${API}${path}`, { ...opts, headers });
-      if (!res.ok) throw new Error(`Erro ${res.status} em ${path}`);
+      const res = await fetch(`${API}${path}`, { credentials: 'same-origin', ...opts, headers });
+      if (res.status === 401) { this.logado = false; throw new Error('Sessão expirada. Entre de novo.'); }
+      if (!res.ok) {
+        let msg = `Erro ${res.status} em ${path}`;
+        try { const j = await res.json(); if (j && j.erro) msg = j.erro; } catch (e) { /* sem JSON */ }
+        throw new Error(msg);
+      }
       return res.json();
     },
     formatMoeda(v) {
@@ -225,6 +279,15 @@ function app() {
       lucide.createIcons();
     },
     abrirSettings() { this.ir('settings'); },
+    sidebarItemClass(p) {
+      return this.paginaAtual === p ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/20 dark:text-brand-300' : 'hover:bg-gray-100 dark:hover:bg-gray-700';
+    },
+    async abrirConversa(id) {
+      this.conversaAberta = this.conversas.find(c => c.id === id) || null;
+      if (!this.conversaAberta) return;
+      await this.carregarMensagens(id);
+      this.conversaAberta.nao_lido = 0;
+    },
     ajustaLayout() { /* responsive placeholder */ },
 
     // ---------- Dashboard ----------
@@ -258,13 +321,15 @@ function app() {
     },
     async enviarMensagem() {
       if (!this.conversaAberta || !this.novaMensagem.trim()) return;
+      if (this.conversaAberta.origem === 'livia') { alert('Esta conversa é atendida pela Lívia. Responda pelo WhatsApp da Lívia.'); return; }
+      const texto = this.novaMensagem;
       try {
         await this.fetchJson('/api/messages/', {
           method: 'POST',
           body: JSON.stringify({
             conversation_id: this.conversaAberta.id,
             telefone: this.conversaAberta.telefone,
-            texto: this.novaMensagem,
+            texto,
             direcao: 'saida'
           })
         });
@@ -272,9 +337,9 @@ function app() {
         this.carregarMensagens(this.conversaAberta.id);
         // Tenta enviar via WhatsApp se conectado
         if (this.conversaAberta.telefone) {
-          this.enviarWhatsAppDireto(this.conversaAberta.telefone, this.novaMensagem).catch(()=>{});
+          this.enviarWhatsAppDireto(this.conversaAberta.telefone, texto).catch(()=>{});
         }
-      } catch (e) { alert('Erro ao enviar mensagem'); }
+      } catch (e) { alert(e.message || 'Erro ao enviar mensagem'); }
     },
     async enviarWhatsAppDireto(telefone, texto) {
       try {
@@ -400,19 +465,71 @@ function app() {
       return map[s] || 'bg-gray-100 text-gray-600';
     },
     abrirModalAgenda() {
-      this.novaAgenda = { contato_id: '', paciente: '', telefone: '', data_hora: '', valor: '', forma_pagamento: '', observacoes: '' };
+      this.novaAgenda = { contato_id: '', paciente: '', telefone: '', data_hora: '', valor: '', forma_pagamento: '', observacoes: '', cidade: '', tipo: 'consulta' };
       this.modalAgendaAberto = true;
     },
     async salvarAgenda() {
       try {
-        await this.fetchJson('/api/agenda/', { method: 'POST', body: JSON.stringify(this.novaAgenda) });
+        const r = await this.fetchJson('/api/agenda/', { method: 'POST', body: JSON.stringify(this.novaAgenda) });
         this.modalAgendaAberto = false;
-      } catch (e) { alert('Erro ao agendar'); }
+        this.carregarAgenda();
+        this.carregarFinanceiro();
+        if (r && r.mensagem) alert(r.mensagem);
+      } catch (e) { alert(e.message || 'Erro ao agendar'); }
     },
     async alterarStatusAgenda(id, status) {
+      let avisar = false;
+      const consulta = this.consultas.find(c => c.id === id);
+      if (status === 'cancelado') {
+        if (!confirm('Cancelar esta consulta?')) return;
+        if (consulta && consulta.origem === 'livia' && this.liviaStatus.aviso_whatsapp) {
+          avisar = confirm('Avisar o paciente pelo WhatsApp da Lívia?');
+        }
+      }
       try {
-        await this.fetchJson(`/api/agenda/${id}`, { method: 'PUT', body: JSON.stringify({ status }) });
-      } catch (e) { alert('Erro ao alterar status'); }
+        const r = await this.fetchJson(`/api/agenda/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, avisar }) });
+        this.carregarAgenda();
+        this.carregarFinanceiro();
+        if (r && r.mensagem && avisar) alert(r.mensagem);
+      } catch (e) { alert(e.message || 'Erro ao atualizar consulta'); }
+    },
+    nomeCidade(c) {
+      return { gandu: 'Gandu', camamu: 'Camamu', online: 'Online' }[c] || c || '';
+    },
+
+    // ---------- Lívia ----------
+    async carregarStatusLivia() {
+      try {
+        this.liviaStatus = await this.fetchJson('/api/livia/status');
+        if (this.liviaStatus.ativo) this.bloqueiosLivia = await this.fetchJson('/api/livia/bloqueios');
+      } catch (e) { console.error('[Lívia] erro', e); }
+    },
+    async sincronizarLivia() {
+      this.sincronizandoLivia = true;
+      try {
+        await this.fetchJson('/api/livia/sincronizar', { method: 'POST' });
+      } catch (e) { alert(e.message || 'Falha ao sincronizar com a Lívia'); }
+      this.sincronizandoLivia = false;
+      this.carregarStatusLivia();
+      this.carregarAgenda();
+      this.carregarInbox();
+    },
+    async travarDia() {
+      if (!this.novoBloqueio.data) { alert('Escolha o dia.'); return; }
+      try {
+        const r = await this.fetchJson('/api/livia/bloqueios', { method: 'POST', body: JSON.stringify(this.novoBloqueio) });
+        alert(r.mensagem || 'Dia travado.');
+        this.novoBloqueio = { data: '', cidade: '', motivo: '' };
+        this.carregarStatusLivia();
+      } catch (e) { alert(e.message || 'Erro ao travar o dia'); }
+    },
+    async liberarDia(b) {
+      if (!confirm('Liberar este dia na agenda da Lívia?')) return;
+      try {
+        const r = await this.fetchJson('/api/livia/bloqueios', { method: 'DELETE', body: JSON.stringify({ data: b.data, cidade: b.cidade || '' }) });
+        alert(r.mensagem || 'Dia liberado.');
+        this.carregarStatusLivia();
+      } catch (e) { alert(e.message || 'Erro ao liberar o dia'); }
     },
 
     // ---------- Financeiro ----------

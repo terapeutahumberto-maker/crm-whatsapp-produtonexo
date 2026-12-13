@@ -50,7 +50,7 @@ crm-whatsapp/
 - **Backend:** Node.js + Express + SQLite (`better-sqlite3`) — zero configuração externa, roda em qualquer PC/VPS, dados locais.
 - **Tempo real:** Socket.io — quando um módulo muda (ex: card movido no Kanban), os outros módulos (dashboard, financeiro) são notificados **sem recarregar a página**.
 - **Frontend:** HTML único (SPA com hash), Alpine.js para reatividade, Tailwind CSS para visual moderno, Lucide para ícones. Não requer build step.
-- **Banco de dados:** SQLite em arquivo local (`data/crm.db`). Backup = copiar o arquivo.
+- **Banco de dados:** SQLite em arquivo local (`data/crm.db`, via `sql.js`, sem compilação). Backup = copiar o arquivo. Um `data/crm.json` antigo é importado sozinho na primeira subida.
 - **WhatsApp:** duas opções configuráveis via `.env`:
   1. **Leitura de QR (local)** — Baileys, multi-device, escaneie o QR com o WhatsApp do celular.
   2. **API Oficial (Meta)** — WhatsApp Business Cloud API via webhook (apenas envio; respostas do paciente vão para a Lívia).
@@ -116,6 +116,21 @@ Chaves de IA (OpenAI/Anthropic/Google), provedor e modelo padrão, modo WhatsApp
 
 ---
 
+## 🔗 Integração com a Lívia e a agenda (Hostinger)
+
+A Lívia (atendente de IA no WhatsApp) e a agenda (`agenda.vetornexo.com.br`) ficam na Hostinger.
+Com `LIVIA_BRIDGE_URL` e `LIVIA_BRIDGE_TOKEN` no `.env`, o CRM:
+
+- puxa a agenda da Lívia a cada 2 minutos (ou no botão **Atualizar agora**) e mostra junto na Agenda, com cidade;
+- lança, confirma, cancela, marca atendido ou falta e trava dias **direto na agenda da Lívia** (ela é a agenda oficial);
+- cria o contato pelo telefone e a conta a receber de cada consulta (consulta R$ 250, acompanhamento R$ 100), sem duplicar;
+- mostra as conversas da Lívia no Inbox (só para acompanhar; quem responde é a Lívia) e cria o card no Funil:
+  conversa nova em *Novo Lead*, pediu humano em *Em Contato*, marcou consulta em *Fechado / Ganho*.
+  Card arrastado à mão não é mais mexido pela sincronização.
+
+A ponte da Hostinger está em `integracoes/hostinger/` (veja o `LEIAME.md` de lá).
+A integração não altera a chave, o modelo nem o prompt da Lívia.
+
 ## 🚀 Como rodar
 
 ### Pré-requisitos
@@ -159,8 +174,9 @@ O servidor inicia em `0.0.0.0`, então é acessível por outros dispositivos na 
 
 - As chaves de IA são **suas** e ficam apenas no seu `.env` local. Nunca são enviadas para nenhum servidor externo além das APIs oficiais das provedoras (OpenAI/Anthropic/Google).
 - O banco é um arquivo SQLite local. Faça backup copiando `data/crm.db`.
-- O login inicial é `admin@produtonexo.com.br` / `admin123` (ajustável nas rotas/settings).
-- Em produção, altere `SESSION_SECRET` e proteja o acesso ao VPS.
+- O CRM exige login. Usuário e senha ficam no `.env` (`CRM_USUARIO` e `CRM_SENHA`); sem `CRM_SENHA` ninguém entra.
+- Defina um `SESSION_SECRET` longo e aleatório. Cinco senhas erradas seguidas bloqueiam o IP por 15 minutos.
+- Só o webhook da Meta (`/api/whatsapp/webhook/oficial`) fica aberto sem login.
 
 ---
 

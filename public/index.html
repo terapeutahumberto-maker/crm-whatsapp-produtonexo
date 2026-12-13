@@ -54,6 +54,18 @@
       x-init="init()"
       x-on:resize="ajustaLayout">
 
+  <!-- ==================== LOGIN ==================== -->
+  <div x-show="logado === false" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900">
+    <form @submit.prevent="entrar()" class="bg-white dark:bg-gray-800 rounded-2xl p-8 shadow-2xl w-full max-w-sm mx-4">
+      <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-1">CRM Vetor Nexo</h2>
+      <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">Entre para ver contatos, agenda e conversas.</p>
+      <input x-model="loginUsuario" autocomplete="username" placeholder="Usuário" class="w-full mb-3 px-4 py-2.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+      <input x-model="loginSenha" type="password" autocomplete="current-password" placeholder="Senha" class="w-full mb-3 px-4 py-2.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+      <p x-show="loginErro" class="text-sm text-red-600 mb-3" x-text="loginErro"></p>
+      <button type="submit" class="w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Entrar</button>
+    </form>
+  </div>
+
   <!-- ==================== ONBOARDING (modal inicial) ==================== -->
   <div x-show="etapa === 'onboarding'" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/90 backdrop-blur-sm">
     <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6 max-h-[90vh] overflow-y-auto">
@@ -156,6 +168,7 @@
           <div class="flex items-center gap-2 pl-2 border-l border-gray-300 dark:border-gray-600">
             <span class="text-xs font-medium text-gray-900 dark:text-gray-300" x-text="usuario"></span>
             <img class="w-8 h-8 rounded-full border border-gray-300 dark:border-gray-600" src="https://api.dicebear.com/7.x/avataaars/svg?seed=ProdNexo" alt="user"/>
+            <button @click="sair()" class="text-xs text-gray-500 hover:text-red-600 ml-1" title="Sair">Sair</button>
           </div>
         </div>
       </header>
@@ -276,7 +289,7 @@
                     </div>
                     <div class="flex-1 min-w-0">
                       <div class="flex justify-between">
-                        <span class="text-sm font-medium text-gray-900 dark:text-white truncate" x-text="c.contact_nome || c.telefone"></span>
+                        <span class="text-sm font-medium text-gray-900 dark:text-white truncate"><span x-text="c.contato_nome || c.telefone || 'Contato sem número'"></span> <span x-show="c.origem==='livia'" class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-700">Lívia</span><span x-show="c.handoff" class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">pediu humano</span></span>
                         <span class="text-xs" :class="c.status==='aberto' ? 'text-brand-600' : 'text-gray-500'" x-text="c.status"></span>
                       </div>
                       <p class="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5" x-text="c.ultimo_texto || 'Sem mensagens'"></p>
@@ -291,7 +304,7 @@
 
             <div class="w-full lg:w-2/3 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm">
               <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
-                <h3 x-show="conversaAberta" class="font-semibold text-gray-900 dark:text-white" x-text="conversaAberta?.contact_nome || conversaAberta?.telefone || 'Conversa'"></h3>
+                <h3 x-show="conversaAberta" class="font-semibold text-gray-900 dark:text-white" x-text="conversaAberta?.contato_nome || conversaAberta?.telefone || 'Conversa'"></h3>
                 <h3 x-show="!conversaAberta" class="font-semibold text-gray-900 dark:text-white">Selecione uma conversa</h3>
               </div>
               <div class="flex-1 overflow-y-auto p-4 space-y-4" x-ref="areaMensagens">
@@ -302,7 +315,8 @@
                   </div>
                 </template>
               </div>
-              <div class="p-3 border-t border-gray-200 dark:border-gray-700 flex gap-2 bg-white dark:bg-gray-800">
+              <div x-show="conversaAberta && conversaAberta.origem === 'livia'" class="p-3 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800">Conversa atendida pela Lívia no WhatsApp. Aqui é só para acompanhar; para responder, use o WhatsApp da Lívia.</div>
+              <div x-show="!conversaAberta || conversaAberta.origem !== 'livia'" class="p-3 border-t border-gray-200 dark:border-gray-700 flex gap-2 bg-white dark:bg-gray-800">
                 <input type="text" x-model="novaMensagem" placeholder="Escreva uma mensagem..." class="flex-1 px-4 py-2 rounded-xl border border-gray-300 dark:border-gray-600 dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"/>
                 <button @click="enviarMensagem()" :disabled="!conversaAberta || !novaMensagem.trim()" class="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-medium disabled:opacity-50 transition">Enviar</button>
               </div>
@@ -457,6 +471,40 @@
               <button @click="abrirModalAgenda()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Nova consulta</button>
             </div>
           </div>
+          <div class="mb-4 p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm">
+            <template x-if="!liviaStatus.ativo">
+              <p class="text-gray-500 dark:text-gray-400">Agenda da Lívia desligada: aqui aparecem só as consultas lançadas no CRM. (Para ligar, configure LIVIA_BRIDGE_URL e LIVIA_BRIDGE_TOKEN no servidor.)</p>
+            </template>
+            <template x-if="liviaStatus.ativo">
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-gray-700 dark:text-gray-200">
+                    <b>Agenda da Lívia ligada.</b>
+                    <span x-show="liviaStatus.ultima_sincronizacao">Última atualização: <span x-text="formatDataHora(liviaStatus.ultima_sincronizacao)"></span>.</span>
+                    <span x-show="liviaStatus.ultimo_erro" class="text-red-600" x-text="'Problema: ' + liviaStatus.ultimo_erro"></span>
+                  </p>
+                  <button @click="sincronizarLivia()" :disabled="sincronizandoLivia" class="px-3 py-1.5 rounded-lg border border-brand-300 text-brand-700 dark:text-brand-300 text-xs disabled:opacity-50" x-text="sincronizandoLivia ? 'Atualizando…' : 'Atualizar agora'"></button>
+                </div>
+                <div class="mt-3 flex flex-wrap items-end gap-2">
+                  <span class="text-xs text-gray-500">Travar dia (feriado, imprevisto):</span>
+                  <input type="date" x-model="novoBloqueio.data" class="px-2 py-1 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded text-xs"/>
+                  <select x-model="novoBloqueio.cidade" class="px-2 py-1 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded text-xs">
+                    <option value="">Todas as cidades</option><option value="gandu">Gandu</option><option value="camamu">Camamu</option>
+                  </select>
+                  <input x-model="novoBloqueio.motivo" placeholder="Motivo" class="px-2 py-1 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded text-xs"/>
+                  <button @click="travarDia()" class="px-3 py-1 rounded bg-gray-800 text-white text-xs">Travar</button>
+                </div>
+                <div class="mt-2 flex flex-wrap gap-2" x-show="bloqueiosLivia.length">
+                  <template x-for="b of bloqueiosLivia" :key="b.data + (b.cidade || '')">
+                    <span class="px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 text-xs">
+                      <span x-text="b.data.split('-').reverse().join('/') + ' · ' + (b.cidade ? nomeCidade(b.cidade) : 'todas') + (b.motivo ? ' · ' + b.motivo : '')"></span>
+                      <button @click="liberarDia(b)" class="ml-1 text-red-600" title="Liberar">×</button>
+                    </span>
+                  </template>
+                </div>
+              </div>
+            </template>
+          </div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <template x-for="a of consultas" :key="a.id">
               <div class="card bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 relative">
@@ -464,11 +512,13 @@
                 <span class="absolute top-2 left-2 px-2 py-1 rounded text-[10px] font-bold bg-pix-100 text-pix-700 dark:bg-pix-900/30 dark:text-pix-400" x-show="a.forma_pagamento==='pix'" x-text="a.pix_status==='pago' ? 'Pix Pago' : 'Pix Pendente'"></span>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mb-1" x-text="formatDataHora(a.data_hora)"></p>
                 <p class="font-medium text-gray-900 dark:text-white" x-text="a.paciente || a.telefone"></p>
-                <p class="text-sm text-gray-600 dark:text-gray-300 mt-1" x-text="a.tipo"></p>
-                <p class="text-xs text-gray-500 mt-1" x-text="a.valor ? 'R$ ' + a.valor.toFixed(2) : '—'"></p>
-                <div class="mt-3 flex gap-2">
-                  <button @click="alterarStatusAgenda(a.id, 'confirmado')" class="flex-1 px-2 py-1.5 rounded border border-brand-200 dark:border-brand-800 text-brand-600 dark:text-brand-400 text-xs hover:bg-brand-50 dark:hover:bg-brand-900/20 transition">Confirmar</button>
-                  <button @click="alterarStatusAgenda(a.id, 'concluido')" class="flex-1 px-2 py-1.5 rounded border border-saudavel-200 dark:border-saudavel-800 text-saudavel-600 dark:text-saudavel-400 text-xs hover:bg-saudavel-50 dark:hover:bg-saudavel-900/20 transition">Concluir</button>
+                <p class="text-sm text-gray-600 dark:text-gray-300 mt-1"><span x-text="a.tipo"></span><span x-show="a.cidade" x-text="' · ' + nomeCidade(a.cidade)"></span><span x-show="a.origem==='livia'" class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-700">Lívia</span></p>
+                <p class="text-xs text-gray-500 mt-1" x-text="a.valor ? formatMoeda(a.valor) : '—'"></p>
+                <div class="mt-3 grid grid-cols-2 gap-2" x-show="a.status !== 'cancelado'">
+                  <button @click="alterarStatusAgenda(a.id, 'confirmado')" class="px-2 py-1.5 rounded border border-brand-200 dark:border-brand-800 text-brand-600 dark:text-brand-400 text-xs hover:bg-brand-50 dark:hover:bg-brand-900/20 transition">Confirmar</button>
+                  <button @click="alterarStatusAgenda(a.id, 'concluido')" class="px-2 py-1.5 rounded border border-saudavel-200 dark:border-saudavel-800 text-saudavel-600 dark:text-saudavel-400 text-xs hover:bg-saudavel-50 dark:hover:bg-saudavel-900/20 transition">Atendido</button>
+                  <button @click="alterarStatusAgenda(a.id, 'faltou')" class="px-2 py-1.5 rounded border border-amber-200 text-amber-700 text-xs hover:bg-amber-50 transition">Faltou</button>
+                  <button @click="alterarStatusAgenda(a.id, 'cancelado')" class="px-2 py-1.5 rounded border border-red-200 text-red-600 text-xs hover:bg-red-50 transition">Cancelar</button>
                 </div>
               </div>
             </template>
@@ -482,12 +532,21 @@
               <div class="space-y-3">
                 <select x-model="novaAgenda.contato_id" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                   <option value="">Selecionar contato</option>
-                  <option x-for="c of contatos" :value="c.id" x-text="c.nome || c.telefone"></option>
+                  <template x-for="c of contatos" :key="c.id"><option :value="c.id" x-text="c.nome || c.telefone"></option></template>
                 </select>
                 <input x-model="novaAgenda.paciente" placeholder="Nome do paciente" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
                 <input x-model="novaAgenda.telefone" placeholder="Telefone" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
-                <input type="datetime-local" x-model="novaAgenda.data_hora" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
-                <input x-model="novaAgenda.valor" placeholder="Valor da consulta (R$)" type="number" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <input type="datetime-local" step="1800" x-model="novaAgenda.data_hora" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <div class="grid grid-cols-2 gap-3">
+                  <select x-model="novaAgenda.cidade" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="">Cidade</option><option value="gandu">Gandu</option><option value="camamu">Camamu</option>
+                  </select>
+                  <select x-model="novaAgenda.tipo" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="consulta">Consulta (R$ 250)</option><option value="acompanhamento">Acompanhamento (R$ 100)</option>
+                  </select>
+                </div>
+                <p x-show="liviaStatus.ativo" class="text-xs text-gray-500">A consulta vai direto para a agenda da Lívia (mesmas regras de horário e dias travados).</p>
+                <input x-show="!liviaStatus.ativo" x-model="novaAgenda.valor" placeholder="Valor (vazio = valor do tipo)" type="number" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
                 <select x-model="novaAgenda.forma_pagamento" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                   <option value="">Forma de pagamento</option>
                   <option value="pix">Pix</option>

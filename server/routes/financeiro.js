@@ -22,6 +22,14 @@ router.get('/', (req, res) => {
   res.json(db.prepare(sql).all(...params));
 });
 
+router.get('/resumo', (req, res) => {
+  const receber = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='receber' AND status='pendente'`).get().total;
+  const recebido = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='receber' AND status='pago'`).get().total;
+  const pagar = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='pagar' AND status='pendente'`).get().total;
+  const pago = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='pagar' AND status='pago'`).get().total;
+  res.json({ receber, recebido, pagar, pago, saldo: recebido - pago });
+});
+
 router.get('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM financeiro WHERE id=?').get(req.params.id);
   if (!row) return res.status(404).json({ erro: 'Lançamento não encontrado' });
@@ -57,7 +65,8 @@ router.put('/:id', (req, res) => {
 
 router.patch('/:id/pagar', (req, res) => {
   const agora = new Date().toISOString().split('T')[0];
-  db.prepare(`UPDATE financeiro SET status='pago', pagamento=?, atualizado_em=? WHERE id=?`).run(agora, agora, req.params.id);
+  const r = db.prepare(`UPDATE financeiro SET status='pago', pagamento=?, atualizado_em=? WHERE id=?`).run(agora, new Date().toISOString(), req.params.id);
+  if (r.changes === 0) return res.status(404).json({ erro: 'Lançamento não encontrado' });
   emit('financeiro', 'conta:paga', { id: req.params.id });
   emit('dashboard', 'atualizar');
   res.json({ ok: true });
@@ -69,14 +78,6 @@ router.delete('/:id', (req, res) => {
   emit('financeiro', 'conta:removida', { id: req.params.id });
   emit('dashboard', 'atualizar');
   res.json({ ok: true });
-});
-
-router.get('/resumo', (req, res) => {
-  const receber = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='receber' AND status='pendente'`).get().total;
-  const recebido = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='receber' AND status='pago'`).get().total;
-  const pagar = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='pagar' AND status='pendente'`).get().total;
-  const pago = db.prepare(`SELECT COALESCE(SUM(valor),0) AS total FROM financeiro WHERE tipo='pagar' AND status='pago'`).get().total;
-  res.json({ receber, recebido, pagar, pago, saldo: recebido - receber });
 });
 
 module.exports = router;
