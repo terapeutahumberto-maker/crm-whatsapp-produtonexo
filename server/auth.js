@@ -15,6 +15,7 @@ const path = require('path');
 const PASTA_DADOS = path.dirname(path.resolve(process.env.DB_PATH || path.join(__dirname, '..', 'data', 'crm.db')));
 const ARQ_SENHA = path.join(PASTA_DADOS, 'senha.json');            // {salt, hash}
 const ARQ_CONVITE = path.join(PASTA_DADOS, 'definir-senha.json');  // {token_sha256, expira}
+const ARQ_LINK = path.join(PASTA_DADOS, 'link-entrar.json');       // {token_sha256, expira} entrar sem senha, uso único
 
 function lerJson(arq) { try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return null; } }
 function senhaPropria() {
@@ -22,8 +23,8 @@ function senhaPropria() {
   return j && /^[0-9a-f]{32}$/.test(String(j.salt)) && /^[0-9a-f]{128}$/.test(String(j.hash)) ? j : null;
 }
 function hashSenha(senha, salt) { return crypto.scryptSync(senha, salt, 64).toString('hex'); }
-function conviteValido(token) {
-  const c = lerJson(ARQ_CONVITE);
+function conviteValido(token, arq) {
+  const c = lerJson(arq || ARQ_CONVITE);
   if (!c || !/^[0-9a-f]{64}$/.test(String(c.token_sha256)) || !(Number(c.expira) > Date.now())) return false;
   const h = crypto.createHash('sha256').update(String(token || '')).digest('hex');
   return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(String(c.token_sha256)));
@@ -117,6 +118,23 @@ function registrarErro(ip) {
     t.n += 1; t.ts = Date.now();
     tentativas.set(k, t);
   });
+}
+
+// Link de uso único para entrar sem digitar senha (criado no servidor por scripts/link-entrar.sh, vale poucos minutos)
+function entrarPorLink(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const ip = req.ip || 'ip';
+  if (bloqueadoAte(ip) || !conviteValido(req.query.t, ARQ_LINK)) {
+    registrarErro(ip);
+    return res.status(403).type('html').send('<p style="font-family:sans-serif">Este link venceu ou já foi usado.</p>');
+  }
+  try { fs.unlinkSync(ARQ_LINK); } catch (e) { /* já não existe */ }
+  console.log('[Auth] Entrada por link de uso único.');
+  const partes = [`${COOKIE}=${criarToken(usuarioEsperado())}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${DURACAO_MS / 1000}`];
+  if (cookieSeguro(req)) partes.push('Secure');
+  res.setHeader('Set-Cookie', partes.join('; '));
+  res.redirect(302, '/');
 }
 
 function paginaDefinirSenha(req, res) {
@@ -222,4 +240,4 @@ function socketAuth(socket, next) {
 }
 
 module.exports = {
-  paginaDefinirSenha, senhaConfigurada, rotas, exigirLogin, socketAuth, sessaoDe, _criarToken: criarToken, _lerToken: lerToken };
+  paginaDefinirSenha, entrarPorLink, senhaConfigurada, rotas, exigirLogin, socketAuth, sessaoDe, _criarToken: criarToken, _lerToken: lerToken };
