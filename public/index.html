@@ -177,6 +177,7 @@
 
         <!-- Dashboard -->
         <template x-if="paginaAtual === 'dashboard'">
+          <div class="h-full">
           <div class="mb-6">
             <h2 class="text-xl font-bold text-gray-900 dark:text-white">Dashboard</h2>
             <p class="text-gray-600 dark:text-gray-400 text-sm">Indicadores atualizados em tempo real entre todos os módulos.</p>
@@ -260,13 +261,16 @@
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
               <i data-lucide="activity" class="w-4 h-4 text-gray-500"></i> Atividade recente
             </h3>
-            <div class="space-y-3" x-for="m of atividadeMensagens" :key="m.id">
+            <div class="space-y-3">
+              <template x-for="m of atividadeMensagens" :key="m.id">
               <div class="flex items-center gap-3 text-sm border-b border-gray-100 dark:border-gray-700 pb-2 last:border-0">
                 <span class="text-xs font-medium" x-text="m.direcao === 'entrada' ? 'Entrada' : 'Saída'" :class="m.direcao === 'entrada' ? 'text-brand-600' : 'text-gray-600'"></span>
                 <span class="text-gray-600 dark:text-gray-300 truncate" x-text="m.telefone"></span>
                 <span class="text-xs text-gray-400 dark:text-gray-500 ml-auto" x-text="formatHora(m.enviado_em)"></span>
               </div>
+              </template>
             </div>
+          </div>
           </div>
         </template>
 
@@ -309,7 +313,7 @@
               <div class="flex-1 overflow-y-auto p-4 space-y-4" x-ref="areaMensagens">
                 <template x-for="m of mensagensConversa" :key="m.id">
                   <div :class="m.direcao === 'saida' ? 'flex justify-end' : 'flex justify-start'">
-                    <div :class="m.direcao === 'saida' ? 'bg-brand-600 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white'" class="px-4 py-2.5 rounded-2xl rounded-tr-none max-w-[80%] break-words text-sm leading-relaxed" :class="{'rounded-tl-none': m.direcao === 'saida', 'rounded-tl-xl': m.direcao === 'entrada', 'rounded-br-none': m.direcao === 'saida', 'rounded-bl-xl': m.direcao === 'entrada'}" x-text="m.texto"></div>
+                    <div :class="[m.direcao === 'saida' ? 'bg-brand-600 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white', {'rounded-tl-none': m.direcao === 'saida', 'rounded-tl-xl': m.direcao === 'entrada', 'rounded-br-none': m.direcao === 'saida', 'rounded-bl-xl': m.direcao === 'entrada'}]" class="px-4 py-2.5 rounded-2xl rounded-tr-none max-w-[80%] break-words text-sm leading-relaxed"  x-text="m.texto"></div>
                     <span class="text-[10px] text-gray-400 mt-0.5" :class="m.direcao === 'saida' ? 'ml-auto' : ''" x-text="formatHora(m.enviado_em)"></span>
                   </div>
                 </template>
@@ -325,6 +329,7 @@
 
         <!-- Contatos -->
         <template x-if="paginaAtual === 'contatos'">
+          <div class="h-full">
           <div class="flex flex-col lg:flex-row gap-4">
             <div class="w-full lg:w-1/3 flex flex-col border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 shadow-sm h-[calc(100vh-220px)]">
               <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between">
@@ -411,10 +416,12 @@
               </div>
             </div>
           </div>
+          </div>
         </template>
 
         <!-- Kanban -->
         <template x-if="paginaAtual === 'kanban'">
+          <div class="h-full">
           <div class="mb-4 flex justify-between items-center">
             <h2 class="text-lg font-bold text-gray-900 dark:text-white">Funil Kanban</h2>
             <button @click="abrirModalCard()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo card</button>
@@ -442,10 +449,10 @@
               <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Novo card no funil</h3>
               <div class="space-y-3">
                 <select x-model="novoCard.coluna_id" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                  <option x-for="c of colunasKanban" :value="c.id" x-text="c.titulo"></option>
+                  <template x-for="c of colunasKanban"><option :value="c.id" x-text="c.titulo"></option></template>
                 </select>
                 <input x-model="novoCard.titulo" placeholder="Título" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
-                <textarea x-model="novoCard.descricao" placeholder="Descrição" rows="2" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+                <textarea x-model="novoCard.descricao" placeholder="Descrição" rows="2" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
                 <input x-model="novoCard.valor" placeholder="Valor (R$)" type="number" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
                 <select x-model="novoCard.prioridade" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                   <option value="baixa">Baixa</option>
@@ -459,10 +466,12 @@
               </div>
             </div>
           </div>
+          </div>
         </template>
 
         <!-- Agenda -->
         <template x-if="paginaAtual === 'agenda'">
+          <div class="h-full">
           <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <h2 class="text-lg font-bold text-gray-900 dark:text-white">Agenda de Consultas</h2>
             <div class="flex gap-2">
@@ -560,10 +569,12 @@
               </div>
             </div>
           </div>
+          </div>
         </template>
 
         <!-- Financeiro -->
         <template x-if="paginaAtual === 'financeiro'">
+          <div class="h-full">
           <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <h2 class="text-lg font-bold text-gray-900 dark:text-white">Financeiro — Contas a Pagar e Receber</h2>
             <button @click="abrirModalFinanceiro()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo lançamento</button>
@@ -634,10 +645,12 @@
               </div>
             </div>
           </div>
+          </div>
         </template>
 
         <!-- Catálogo -->
         <template x-if="paginaAtual === 'catalogo'">
+          <div class="h-full">
           <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <h2 class="text-lg font-bold text-gray-900 dark:text-white">Catálogo de Produtos e Serviços</h2>
             <button @click="abrirModalCatalogo()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo item</button>
@@ -679,10 +692,12 @@
               </div>
             </div>
           </div>
+          </div>
         </template>
 
         <!-- Automação -->
         <template x-if="paginaAtual === 'automacao'">
+          <div class="h-full">
           <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <h2 class="text-lg font-bold text-gray-900 dark:text-white">Respostas Automáticas</h2>
             <button @click="abrirModalAutomacao()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Nova regra</button>
@@ -725,10 +740,12 @@
               </div>
             </div>
           </div>
+          </div>
         </template>
 
         <!-- WhatsApp conexão -->
         <template x-if="paginaAtual === 'whatsapp'">
+          <div class="h-full">
           <div class="mb-4">
             <h2 class="text-lg font-bold text-gray-900 dark:text-white">Conexão WhatsApp</h2>
             <p class="text-gray-600 dark:text-gray-400 text-sm">Escolha entre leitura de QR (local) ou API Oficial da Meta.</p>
@@ -761,7 +778,7 @@
 
             <div class="card bg-white dark:bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
               <h3 class="font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
-                <i data-lucide="api" class="w-5 h-5 text-brand-600"></i> API Oficial (Meta)
+                <i data-lucide="plug" class="w-5 h-5 text-brand-600"></i> API Oficial (Meta)
               </h3>
               <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Apenas ENVIA mensagens. Se o paciente responder, quem atende é a Lívia (atendente humana).</p>
               <div class="space-y-3 text-xs text-gray-500 dark:text-gray-400">
@@ -777,10 +794,12 @@
               </div>
             </div>
           </div>
+          </div>
         </template>
 
         <!-- Clínico IA -->
         <template x-if="paginaAtual === 'clinico'">
+          <div class="h-full">
           <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <h2 class="text-lg font-bold text-gray-900 dark:text-white">Atendimento Clínico — IA Integrativa</h2>
             <button @click="abrirModalAtendimento()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">+ Novo atendimento</button>
@@ -817,13 +836,13 @@
               <div x-show="atendimentoSelecionado" class="flex-1 flex flex-col">
                 <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
                   <div>
-                    <h3 class="font-semibold text-gray-900 dark:text-white" x-text="atendimentoSelecionado.paciente || atendimentoSelecionado.contato_nome"></h3>
-                    <p class="text-xs text-gray-500 dark:text-gray-400" x-text="atendimentoSelecionado.arquivo_nome || 'Sem arquivo'"></p>
+                    <h3 class="font-semibold text-gray-900 dark:text-white" x-text="atendimentoSelecionado?.paciente || atendimentoSelecionado?.contato_nome"></h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400" x-text="atendimentoSelecionado?.arquivo_nome || 'Sem arquivo'"></p>
                   </div>
                   <div class="flex gap-2">
-                    <button x-show="atendimentoSelecionado.status === 'recebido'" @click="solicitarAnalise()" class="px-3 py-1.5 rounded bg-brand-600 hover:bg-brand-700 text-white text-xs">Analisar com IA</button>
-                    <button x-show="atendimentoSelecionado.status === 'analisado'" @click="aprovarAtendimento()" class="px-3 py-1.5 rounded bg-saudavel-600 hover:bg-saudavel-700 text-white text-xs">Aprovar protocolo</button>
-                    <button x-show="atendimentoSelecionado.status === 'aprovado'" @click="enviarPaciente()" class="px-3 py-1.5 rounded bg-brand-600 hover:bg-brand-700 text-white text-xs">Enviar ao paciente</button>
+                    <button x-show="atendimentoSelecionado?.status === 'recebido'" @click="solicitarAnalise()" class="px-3 py-1.5 rounded bg-brand-600 hover:bg-brand-700 text-white text-xs">Analisar com IA</button>
+                    <button x-show="atendimentoSelecionado?.status === 'analisado'" @click="aprovarAtendimento()" class="px-3 py-1.5 rounded bg-saudavel-600 hover:bg-saudavel-700 text-white text-xs">Aprovar protocolo</button>
+                    <button x-show="atendimentoSelecionado?.status === 'aprovado'" @click="enviarPaciente()" class="px-3 py-1.5 rounded bg-brand-600 hover:bg-brand-700 text-white text-xs">Enviar ao paciente</button>
                   </div>
                 </div>
 
@@ -832,7 +851,7 @@
                   <div class="col-span-1 md:col-span-1 flex flex-col">
                     <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Resultado — Bio Ressonância Magnética Quântica (PDF)</p>
                     <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-900/50 flex items-center justify-center relative">
-                      <a :href="atendimentoSelecionado.arquivo_pdf_url" target="_blank" class="w-full h-full flex flex-col items-center justify-center p-4">
+                      <a :href="atendimentoSelecionado?.arquivo_pdf_url" target="_blank" class="w-full h-full flex flex-col items-center justify-center p-4">
                         <i data-lucide="file-text" class="w-12 h-12 text-gray-400 mb-2"></i>
                         <span class="text-sm text-gray-600 dark:text-gray-300">Abrir PDF</span>
                       </a>
@@ -845,19 +864,19 @@
                   <!-- Análise IA -->
                   <div class="col-span-1 md:col-span-1 flex flex-col">
                     <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Análise da IA (Especialista Saúde Integrativa)</p>
-                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado.analise_ia || 'Ainda não analisado.'"></div>
+                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado?.analise_ia || 'Ainda não analisado.'"></div>
                   </div>
 
                   <!-- Protocolo -->
                   <div class="col-span-1 md:col-span-1 flex flex-col">
                     <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Protocolo Integrativo Sugerido</p>
-                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado.protocolo_sugerido || '—'"></div>
+                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado?.protocolo_sugerido || '—'"></div>
                   </div>
 
                   <!-- Alimentação -->
                   <div class="col-span-1 md:col-span-1 flex flex-col">
                     <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Sugestão Alimentar</p>
-                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado.alimentacao_sugerida || '—'"></div>
+                    <div class="flex-1 border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/50 text-sm text-gray-700 dark:text-gray-200 leading-relaxed" x-text="atendimentoSelecionado?.alimentacao_sugerida || '—'"></div>
                   </div>
                 </div>
 
@@ -869,7 +888,7 @@
                   <div class="flex-1 overflow-y-auto p-3 space-y-3">
                     <template x-for="msg of chatClinico" :key="msg.id">
                       <div :class="msg.remetente === 'usuario' ? 'flex justify-end' : msg.remetente === 'ia' ? 'flex justify-start' : 'flex justify-start'" class="mb-1">
-                        <div :class="msg.remetente === 'usuario' ? 'bg-brand-600 text-white' : msg.remetente === 'ia' ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white' : 'bg-gray-200 dark:bg-gray-600 text-gray-900'" class="px-3 py-2 rounded-xl rounded-tr-none max-w-[85%] text-sm break-words" :class="{'rounded-tl-none': msg.remetente==='usuario', 'rounded-tl-xl': msg.remetente!=='usuario', 'rounded-br-none': msg.remetente==='usuario', 'rounded-bl-xl': msg.remetente!=='usuario'}" x-text="msg.texto"></div>
+                        <div :class="[msg.remetente === 'usuario' ? 'bg-brand-600 text-white' : msg.remetente === 'ia' ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white' : 'bg-gray-200 dark:bg-gray-600 text-gray-900', {'rounded-tl-none': msg.remetente==='usuario', 'rounded-tl-xl': msg.remetente!=='usuario', 'rounded-br-none': msg.remetente==='usuario', 'rounded-bl-xl': msg.remetente!=='usuario'}]" class="px-3 py-2 rounded-xl rounded-tr-none max-w-[85%] text-sm break-words"  x-text="msg.texto"></div>
                         <span class="text-[10px] text-gray-500 mt-0.5" :class="msg.remetente==='usuario' ? 'ml-auto' : ''" x-text="formatHora(msg.criado_em)"></span>
                       </div>
                     </template>
@@ -892,7 +911,7 @@
               <div class="space-y-3">
                 <select x-model="novoAtendimento.contato_id" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                   <option value="">Selecionar contato/paciente</option>
-                  <option x-for="c of contatos" :value="c.id" x-text="c.nome || c.telefone"></option>
+                  <template x-for="c of contatos"><option :value="c.id" x-text="c.nome || c.telefone"></option></template>
                 </select>
                 <input x-model="novoAtendimento.paciente" placeholder="Nome do paciente" class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
                 <label class="block px-4 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg cursor-pointer">
@@ -906,6 +925,7 @@
                 <button @click="modalAtendimentoAberto=false" class="flex-1 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2.5 rounded-xl font-medium">Cancelar</button>
               </div>
             </div>
+          </div>
           </div>
         </template>
 
