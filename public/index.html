@@ -59,8 +59,8 @@
     <form @submit.prevent="entrar()" class="bg-white dark:bg-gray-800 rounded-2xl p-8 shadow-2xl w-full max-w-sm mx-4">
       <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-1">CRM Vetor Nexo</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">Entre para ver contatos, agenda e conversas.</p>
-      <input x-model="loginUsuario" autocomplete="username" placeholder="Usuário" class="w-full mb-3 px-4 py-2.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
-      <input x-model="loginSenha" type="password" autocomplete="current-password" placeholder="Senha" class="w-full mb-3 px-4 py-2.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+      <input x-model="loginUsuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Usuário" class="w-full mb-3 px-4 py-2.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
+      <input x-model="loginSenha" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Senha" class="w-full mb-3 px-4 py-2.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
       <p x-show="loginErro" class="text-sm text-red-600 mb-3" x-text="loginErro"></p>
       <button type="submit" class="w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl font-medium">Entrar</button>
     </form>

@@ -109,8 +109,9 @@ function rotas(express) {
       return res.status(503).json({ erro: 'Senha do CRM não configurada. Defina CRM_SENHA no arquivo .env do servidor.' });
     }
     const { usuario, senha } = req.body || {};
-    const okUsuario = iguais(String(usuario || ''), usuarioEsperado());
-    const okSenha = iguais(String(senha || ''), process.env.CRM_SENHA);
+    // no celular o teclado põe maiúscula e espaço sozinho: usuário sem diferença de maiúscula e sem espaços nas pontas
+    const okUsuario = iguais(String(usuario || '').trim().toLowerCase(), usuarioEsperado().trim().toLowerCase());
+    const okSenha = iguais(String(senha || '').trim(), String(process.env.CRM_SENHA).trim());
     if (!okUsuario || !okSenha) {
       registrarErro(ip);
       return setTimeout(() => res.status(401).json({ erro: 'Usuário ou senha inválidos.' }), 1000);
