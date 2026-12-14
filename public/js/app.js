@@ -106,8 +106,15 @@ function app() {
       } catch (e) { this.logado = false; this.loginErro = 'Servidor fora do ar.'; }
       this.$nextTick(() => lucide.createIcons());
     },
-    async entrar() {
+    async entrar(ev) {
       this.loginErro = '';
+      // o preenchimento automático do navegador nem sempre avisa o x-model: lê direto dos campos
+      const f = ev && ev.target ? ev.target : null;
+      if (f) {
+        const u = f.querySelector('input[autocomplete="username"]'), p = f.querySelector('input[type="password"]');
+        if (u && u.value) this.loginUsuario = u.value;
+        if (p && p.value) this.loginSenha = p.value;
+      }
       try {
         const r = await fetch(`${API}/api/auth/login`, {
           method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },

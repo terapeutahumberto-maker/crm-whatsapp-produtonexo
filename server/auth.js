@@ -127,12 +127,12 @@ function paginaDefinirSenha(req, res) {
 .c{background:#fff;padding:28px;border-radius:14px;box-shadow:0 4px 20px #0001;width:320px}h1{font-size:20px;margin:0 0 6px}p{color:#555;font-size:14px}
 input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:8px;margin:10px 0}button{width:100%;padding:12px;font-size:16px;border:0;border-radius:8px;background:#16a34a;color:#fff}</style></head>
 <body><div class="c"><h1>Criar senha do CRM</h1><p id="msg">Digite a senha que você quer usar para entrar no CRM (pelo menos 6 caracteres).</p>
-<form id="f"><input id="senha" name="senha" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Nova senha" required minlength="6"><button type="submit">Salvar senha</button></form></div>
+<form id="f" method="post" action="/"><input type="text" name="username" autocomplete="username" value="${usuarioEsperado()}" readonly style="display:none"><input id="senha" name="senha" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Nova senha" required minlength="6"><button type="submit">Salvar senha</button></form></div>
 <script>
 const t=new URLSearchParams(location.search).get('t')||'';const f=document.getElementById('f'),m=document.getElementById('msg');
 fetch('/api/auth/convite?t='+encodeURIComponent(t)).then(r=>r.json()).then(j=>{if(!j.valido){f.remove();m.textContent='Este link venceu ou já foi usado.';}});
 f.addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/api/auth/definir-senha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t,senha:document.getElementById('senha').value})});
-const j=await r.json().catch(()=>({}));if(r.ok){f.remove();m.textContent='Senha criada. Já pode entrar no CRM com o usuário humberto e essa senha.';history.replaceState(null,'','/definir-senha');}else{m.textContent=j.erro||'Não deu certo. Tente de novo.';}});
+const j=await r.json().catch(()=>({}));if(r.ok){f.remove();m.textContent='Senha criada. Entrando no CRM...';history.replaceState(null,'','/definir-senha');setTimeout(()=>{location.href='/';},1500);}else{m.textContent=j.erro||'Não deu certo. Tente de novo.';}});
 </script></body></html>`);
 }
 
@@ -146,7 +146,7 @@ function rotas(express) {
 
   router.post('/login', (req, res) => {
     const ip = req.ip || 'ip';
-    if (bloqueadoAte(ip)) return res.status(429).json({ erro: 'Muitas tentativas. Espere 15 minutos.' });
+    if (bloqueadoAte(ip)) { console.log('[Auth] Login recusado: muitas tentativas (espera 15 min).'); return res.status(429).json({ erro: 'Muitas tentativas. Espere 15 minutos.' }); }
     if (!senhaConfigurada()) {
       return res.status(503).json({ erro: 'Senha do CRM não configurada. Defina CRM_SENHA no arquivo .env do servidor.' });
     }
@@ -156,6 +156,10 @@ function rotas(express) {
     const okSenha = senhaConfere(senha);
     if (!okUsuario || !okSenha) {
       registrarErro(ip);
+      // diagnóstico sem mostrar nada do que foi digitado
+      const vazio = !String(senha || '').trim();
+      console.log('[Auth] Login recusado: ' + (!okUsuario ? 'usuário diferente' : '') + (!okUsuario && !okSenha ? ' e ' : '') +
+        (!okSenha ? (vazio ? 'senha vazia' : 'senha diferente') : '') + ' (fonte da senha: ' + (senhaPropria() ? 'senha criada na página' : '.env') + ').');
       return setTimeout(() => res.status(401).json({ erro: 'Usuário ou senha inválidos.' }), 1000);
     }
     tentativas.delete(ip);
@@ -184,7 +188,12 @@ function rotas(express) {
     fs.renameSync(tmp, ARQ_SENHA);
     try { fs.unlinkSync(ARQ_CONVITE); } catch (e) { /* já não existe */ }
     console.log('[Auth] Senha nova definida pela página de uso único.');
-    res.json({ ok: true });
+    // já entra direto no CRM neste aparelho, sem precisar digitar a senha de novo
+    tentativas.delete(ip);
+    const partes = [`${COOKIE}=${criarToken(usuarioEsperado())}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${DURACAO_MS / 1000}`];
+    if (cookieSeguro(req)) partes.push('Secure');
+    res.setHeader('Set-Cookie', partes.join('; '));
+    res.json({ ok: true, usuario: usuarioEsperado() });
   });
 
   router.post('/logout', (req, res) => {

@@ -56,7 +56,7 @@
 
   <!-- ==================== LOGIN ==================== -->
   <div x-show="logado === false" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900">
-    <form @submit.prevent="entrar()" class="bg-white dark:bg-gray-800 rounded-2xl p-8 shadow-2xl w-full max-w-sm mx-4">
+    <form @submit.prevent="entrar($event)" class="bg-white dark:bg-gray-800 rounded-2xl p-8 shadow-2xl w-full max-w-sm mx-4">
       <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-1">CRM Vetor Nexo</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">Entre para ver contatos, agenda e conversas.</p>
       <input x-model="loginUsuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Usuário" class="w-full mb-3 px-4 py-2.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"/>
