@@ -53,3 +53,7 @@ __MACOSX/
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+# Banco (marcadores e temporários)
+data/*.importado
+data/*.tmp

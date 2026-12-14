@@ -31,7 +31,7 @@ Não existe um único repositório open-source que una **WhatsApp (QR ou API ofi
 crm-whatsapp/
 ├── server/
 │   ├── index.js          # Express + Socket.io + rotas + servidor HTTP
-│   ├── db.js             # SQLite local (better-sqlite3), schema e seeds
+│   ├── db.js             # SQLite local (sql.js), schema, migração e seeds
 │   ├── routes/           # API REST por módulo (contacts, messages, kanban, agenda, financeiro, catalogo, automacao, clinico, ia, whatsapp, settings, dashboard)
 │   └── ...
 ├── public/
@@ -47,13 +47,13 @@ crm-whatsapp/
 ```
 
 ### Stack escolhida
-- **Backend:** Node.js + Express + SQLite (`better-sqlite3`) — zero configuração externa, roda em qualquer PC/VPS, dados locais.
+- **Backend:** Node.js + Express + SQLite (`sql.js`) — zero configuração externa, roda em qualquer PC/VPS, dados locais.
 - **Tempo real:** Socket.io — quando um módulo muda (ex: card movido no Kanban), os outros módulos (dashboard, financeiro) são notificados **sem recarregar a página**.
 - **Frontend:** HTML único (SPA com hash), Alpine.js para reatividade, Tailwind CSS para visual moderno, Lucide para ícones. Não requer build step.
-- **Banco de dados:** SQLite em arquivo local (`data/crm.db`). Backup = copiar o arquivo.
+- **Banco de dados:** SQLite em arquivo local (`data/crm.db`, via `sql.js`, sem compilação). Backup = copiar o arquivo. Um `data/crm.json` antigo é importado sozinho na primeira subida.
 - **WhatsApp:** duas opções configuráveis via `.env`:
   1. **Leitura de QR (local)** — Baileys, multi-device, escaneie o QR com o WhatsApp do celular.
-  2. **API Oficial (Meta)** — WhatsApp Business Cloud API via webhook (apenas envio; respostas do paciente vão para a Lívia).
+  2. **API Oficial (Meta)** — WhatsApp Business Cloud API via webhook (o CRM envia; as respostas do paciente chegam pelo webhook e entram no inbox do CRM).
 - **IA:** OpenAI (GPT), Anthropic (Claude) e Google (Gemini) — você insere **suas próprias chaves** nas Configurações. O sistema apenas as usa para chamar as APIs.
 - **Pix:** geração de dados Pix e controle de status (pendente/pago) na agenda e no financeiro.
 
@@ -73,7 +73,7 @@ Indicadores atualizados em tempo real:
 - Atividade recente (últimas mensagens)
 
 ### 3. Inbox de atendimento
-Lista de conversas do WhatsApp com contador de não lidas. Ao clicar, abre o chat. Mensagens enviadas pelo CRM são gravadas e, se o WhatsApp estiver conectado, encaminhadas ao paciente. Se o paciente responder, a mensagem entra no inbox e atende a **Lívia** (atendente humana — você/equipe).
+Lista de conversas do WhatsApp com contador de não lidas. Ao clicar, abre o chat. Mensagens enviadas pelo CRM são gravadas e, se o WhatsApp estiver conectado, encaminhadas ao paciente. Se o paciente responder, a mensagem entra no inbox. As conversas da **Lívia** (atendente de IA no WhatsApp) também aparecem aqui, marcadas, só para acompanhar: quem responde nelas é a Lívia, e quando ela passa para humano é você ou a equipe que assume pelo WhatsApp dela.
 
 ### 4. Contatos (ficha completa)
 Nome, telefone, e-mail, cidade, estado, CPF/CNPJ, tag, observações e avatar. Cada contato gera uma conversa no inbox. Busca em tempo real.
@@ -103,18 +103,33 @@ Regras por tipo:
 - Geração de **protocolo integrativo** (suplementos, fitoterápicos, sono, sol, estresse, exercício)
 - Sugestão de **alimentação** para corrigir desequilíbrios
 - Chat direto com a IA dentro do atendimento
-- **Fluxo de aprovação:** recebido → analisado → **aprovado por você** → enviado ao paciente pelo WhatsApp (apenas envio; se o paciente responder, atende a Lívia)
+- **Fluxo de aprovação:** recebido → analisado → **aprovado por você** → enviado ao paciente pelo WhatsApp (se o paciente responder, a resposta entra no inbox do CRM)
 - Disclaimer médico incluído automaticamente
 
 ### 11. Conexão WhatsApp
 - **QR local:** gera o QR code; escaneie com o WhatsApp (Vínculos de dispositivos).
 - **API Oficial:** configura Token e Phone Number ID da Meta; webhook em `/api/whatsapp/webhook/oficial`.
-- Apenas envia mensagens. Se o paciente responder, quem atende é a **Lívia**.
+- O CRM envia mensagens pelo número dele; as respostas entram no inbox. A **Lívia** é outra coisa: atende pelo número dela, na Hostinger (veja a seção da integração).
 
 ### 12. Configurações
 Chaves de IA (OpenAI/Anthropic/Google), provedor e modelo padrão, modo WhatsApp (local/oficial), tema.
 
 ---
+
+## 🔗 Integração com a Lívia e a agenda (Hostinger)
+
+A Lívia (atendente de IA no WhatsApp) e a agenda (`agenda.vetornexo.com.br`) ficam na Hostinger.
+Com `LIVIA_BRIDGE_URL` e `LIVIA_BRIDGE_TOKEN` no `.env`, o CRM:
+
+- puxa a agenda da Lívia a cada 2 minutos (ou no botão **Atualizar agora**) e mostra junto na Agenda, com cidade;
+- lança, confirma, cancela, marca atendido ou falta e trava dias **direto na agenda da Lívia** (ela é a agenda oficial);
+- cria o contato pelo telefone e a conta a receber de cada consulta (consulta R$ 250, acompanhamento R$ 100), sem duplicar;
+- mostra as conversas da Lívia no Inbox (só para acompanhar; quem responde é a Lívia) e cria o card no Funil:
+  conversa nova em *Novo Lead*, pediu humano em *Em Contato*, marcou consulta em *Fechado / Ganho*.
+  Card arrastado à mão não é mais mexido pela sincronização.
+
+A ponte da Hostinger está em `integracoes/hostinger/` (veja o `LEIAME.md` de lá).
+A integração não altera a chave, o modelo nem o prompt da Lívia.
 
 ## 🚀 Como rodar
 
@@ -133,6 +148,7 @@ npm install
 
 # 3. Configure o ambiente
 copy .env.example .env
+# Troque obrigatoriamente CRM_SENHA e SESSION_SECRET (valores que começam com "troque_" são recusados)
 # Edite o .env com suas chaves de IA e do WhatsApp
 
 # 4. Inicie o servidor
@@ -159,8 +175,9 @@ O servidor inicia em `0.0.0.0`, então é acessível por outros dispositivos na 
 
 - As chaves de IA são **suas** e ficam apenas no seu `.env` local. Nunca são enviadas para nenhum servidor externo além das APIs oficiais das provedoras (OpenAI/Anthropic/Google).
 - O banco é um arquivo SQLite local. Faça backup copiando `data/crm.db`.
-- O login inicial é `admin@produtonexo.com.br` / `admin123` (ajustável nas rotas/settings).
-- Em produção, altere `SESSION_SECRET` e proteja o acesso ao VPS.
+- O CRM exige login. Usuário e senha ficam no `.env` (`CRM_USUARIO` e `CRM_SENHA`); sem `CRM_SENHA` ninguém entra.
+- Defina um `SESSION_SECRET` longo e aleatório. Cinco senhas erradas seguidas bloqueiam aquele endereço (IP) por 15 minutos; os outros endereços continuam entrando normalmente.
+- Só o webhook da Meta (`/api/whatsapp/webhook/oficial`) fica aberto sem login.
 
 ---
 

@@ -1,7 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
-const { db } = require('../db');
+const { db, acharContatoPorTelefone } = require('../db');
+const { normalizarTelefone } = require('../integracoes/livia');
 
 function getIo() { return global.__crmIo; }
 function emit(modulo, evento, payload) {
@@ -30,7 +31,11 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { nome, telefone, email, cidade, estado, cpf_cnpj, observacoes, fonte, tag, avatar_url } = req.body;
+  const { nome, email, cidade, estado, cpf_cnpj, observacoes, fonte, tag, avatar_url } = req.body;
+  const telefone = req.body.telefone ? normalizarTelefone(req.body.telefone) : null;
+  if (telefone && acharContatoPorTelefone(telefone)) {
+    return res.status(409).json({ erro: 'Já existe um contato com esse telefone.' });
+  }
   const id = uuidv4();
   const agora = new Date().toISOString();
   const stmt = db.prepare(
@@ -51,7 +56,12 @@ router.post('/', (req, res) => {
 });
 
 router.put('/:id', (req, res) => {
-  const { nome, telefone, email, cidade, estado, cpf_cnpj, observacoes, tag, avatar_url } = req.body;
+  const { nome, email, cidade, estado, cpf_cnpj, observacoes, tag, avatar_url } = req.body;
+  const telefone = req.body.telefone ? normalizarTelefone(req.body.telefone) : null;
+  if (telefone) {
+    const outro = acharContatoPorTelefone(telefone);
+    if (outro && outro.id !== req.params.id) return res.status(409).json({ erro: 'Já existe outro contato com esse telefone.' });
+  }
   const agora = new Date().toISOString();
   const stmt = db.prepare(
     `UPDATE contacts SET nome=?, telefone=?, email=?, cidade=?, estado=?, cpf_cnpj=?, observacoes=?, tag=?, avatar_url=?, atualizado_em=? WHERE id=?`

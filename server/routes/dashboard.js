@@ -10,14 +10,15 @@ function emit(modulo, evento, payload) {
 }
 
 router.get('/indicadores', (req, res) => {
-  const hoje = new Date().toISOString().split('T')[0];
+  const d = new Date();
+  const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   const totalContatos = db.prepare('SELECT COUNT(*) AS c FROM contacts').get().c;
   const conversasAbertas = db.prepare("SELECT COUNT(*) AS c FROM conversations WHERE status='aberto'").get().c;
   const naoLidas = db.prepare('SELECT SUM(nao_lido) AS c FROM conversations').get().c || 0;
 
-  const consultasHoje = db.prepare(`SELECT COUNT(*) AS c FROM agenda WHERE date(data_hora) = date(?)`).get(hoje).c;
-  const consultasAgendadas = db.prepare("SELECT COUNT(*) AS c FROM agenda WHERE status='agendado'").get().c;
+  const consultasHoje = db.prepare(`SELECT COUNT(*) AS c FROM agenda WHERE date(data_hora) = date(?) AND status <> 'cancelado'`).get(hoje).c;
+  const consultasAgendadas = db.prepare("SELECT COUNT(*) AS c FROM agenda WHERE status IN ('agendado','confirmado') AND date(data_hora) >= date(?)").get(hoje).c;
 
   const receber = db.prepare("SELECT COALESCE(SUM(valor),0) AS t FROM financeiro WHERE tipo='receber' AND status='pendente'").get().t;
   const recebido = db.prepare("SELECT COALESCE(SUM(valor),0) AS t FROM financeiro WHERE tipo='receber' AND status='pago'").get().t;
@@ -35,7 +36,7 @@ router.get('/indicadores', (req, res) => {
     financeiroReceber: receber,
     financeiroRecebido: recebido,
     financeiroPagar: pagar,
-    saldo: recebido - receber,
+    saldo: recebido - (db.prepare("SELECT COALESCE(SUM(valor),0) AS t FROM financeiro WHERE tipo='pagar' AND status='pago'").get().t || 0),
     atendimentosClinicos,
     clinicosPendentes,
     atualizado_em: new Date().toISOString()

@@ -4,7 +4,7 @@ const QRCode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
 const fs = require('fs');
 const path = require('path');
-const { db } = require('../db');
+const { db, acharContatoPorTelefone } = require('../db');
 
 let sock = null;
 let qrCodeData = null;
@@ -76,12 +76,16 @@ router.post('/conectar', async (req, res) => {
         const telefone = msg.key.remoteJid ? msg.key.remoteJid.replace('@s.whatsapp.net', '') : '';
 
         try {
-          const conv = db.prepare('SELECT * FROM conversations WHERE telefone = ?').get(telefone);
+          const jaConhecido = !!acharContatoPorTelefone(telefone);
+          const conv = db.prepare("SELECT * FROM conversations WHERE telefone = ? AND (origem IS NULL OR origem <> 'livia')").get(telefone);
           let conversationId = conv ? conv.id : null;
           if (!conversationId) {
-            const contactId = uuidv4();
-            db.prepare(`INSERT INTO contacts (id, nome, telefone, fonte, criado_em, atualizado_em) VALUES (?, ?, ?, 'whatsapp', datetime('now'), datetime('now'))`)
-              .run(contactId, texto || telefone, telefone);
+            let contactId = (acharContatoPorTelefone(telefone) || {}).id;
+            if (!contactId) {
+              contactId = uuidv4();
+              db.prepare(`INSERT INTO contacts (id, nome, telefone, fonte, criado_em, atualizado_em) VALUES (?, ?, ?, 'whatsapp', datetime('now'), datetime('now'))`)
+                .run(contactId, telefone, telefone);
+            }
             conversationId = uuidv4();
             db.prepare(`INSERT INTO conversations (id, contact_id, telefone, status, atendente) VALUES (?, ?, ?, 'aberto', 'Livia')`)
               .run(conversationId, contactId, telefone);
@@ -95,7 +99,7 @@ router.post('/conectar', async (req, res) => {
           emit('inbox', 'mensagem:nova', { id: msgId, conversation_id: conversationId, texto, direcao: 'entrada', tipo: 'texto', enviado_em: agora });
           emit('contatos', 'conversa:atualizada', { conversationId });
 
-          const autoResposta = processarAutomacao(texto, telefone);
+          const autoResposta = processarAutomacao(texto, telefone, jaConhecido);
           if (autoResposta) {
             await enviarTexto(telefone, autoResposta);
           }
@@ -183,9 +187,16 @@ router.post('/enviar', async (req, res) => {
   }
 });
 
+async function enviarTexto(telefone, texto) {
+  if (!sock) return;
+  const remoteJid = String(telefone).includes('@') ? telefone : `${telefone}@s.whatsapp.net`;
+  await sock.sendMessage(remoteJid, { text: texto });
+  gravarSaida(telefone, texto);
+}
+
 function gravarSaida(telefone, texto) {
   try {
-    const conv = db.prepare('SELECT * FROM conversations WHERE telefone = ?').get(telefone);
+    const conv = db.prepare("SELECT * FROM conversations WHERE telefone = ? AND (origem IS NULL OR origem <> 'livia')").get(telefone);
     if (!conv) return;
     const msgId = uuidv4();
     const agora = new Date().toISOString();
@@ -199,25 +210,36 @@ function gravarSaida(telefone, texto) {
   } catch (e) { }
 }
 
-function processarAutomacao(texto, telefone) {
+function processarAutomacao(texto, telefone, jaConhecido) {
   try {
     const lower = texto.toLowerCase().trim();
-    const regras = db.prepare('SELECT * FROM automacao WHERE tipo="palavra_chave" AND ativo=1').all();
+    const regras = db.prepare("SELECT * FROM automacao WHERE tipo='palavra_chave' AND ativo=1").all();
     for (const r of regras) {
       if (lower.includes(r.gatilho.toLowerCase())) return r.resposta;
     }
     const agora = new Date();
     const h = agora.getHours();
-    const fora = db.prepare('SELECT * FROM automacao WHERE tipo="fora_horario" AND ativo=1 LIMIT 1').get();
+    const fora = db.prepare("SELECT * FROM automacao WHERE tipo='fora_horario' AND ativo=1 LIMIT 1").get();
     if (fora && (h < 8 || h > 22)) return fora.resposta;
-    const contatoExistente = db.prepare('SELECT * FROM contacts WHERE telefone=?').get(telefone);
-    const boas = db.prepare('SELECT * FROM automacao WHERE tipo="boas_vindas" AND ativo=1 LIMIT 1').get();
-    if (boas && !contatoExistente) return boas.resposta;
+    const boas = db.prepare("SELECT * FROM automacao WHERE tipo='boas_vindas' AND ativo=1 LIMIT 1").get();
+    if (boas && !jaConhecido) return boas.resposta;
     return null;
   } catch (e) { return null; }
 }
 
-router.post('/webhook/oficial', express.json(), (req, res) => {
+// Confere a assinatura da Meta (X-Hub-Signature-256) quando WHATSAPP_APP_SECRET estiver no .env.
+function assinaturaMetaOk(req) {
+  const segredo = process.env.WHATSAPP_APP_SECRET;
+  if (!segredo) return true;
+  const recebida = String(req.headers['x-hub-signature-256'] || '');
+  if (!recebida.startsWith('sha256=') || !req.rawBody) return false;
+  const esperada = 'sha256=' + require('crypto').createHmac('sha256', segredo).update(req.rawBody).digest('hex');
+  const a = Buffer.from(recebida); const b = Buffer.from(esperada);
+  return a.length === b.length && require('crypto').timingSafeEqual(a, b);
+}
+
+router.post('/webhook/oficial', (req, res) => {
+  if (!assinaturaMetaOk(req)) return res.sendStatus(403);
   const body = req.body;
   try {
     const entry = body.entry?.[0];
@@ -227,13 +249,21 @@ router.post('/webhook/oficial', express.json(), (req, res) => {
     if (messages) {
       for (const m of messages) {
         const texto = m.text?.body || '';
-        const telefone = m.from;
-        const conversaId = uuidv4();
-        const contactId = uuidv4();
-        db.prepare(`INSERT INTO contacts (id, nome, telefone, fonte, criado_em, atualizado_em) VALUES (?, ?, ?, 'api_oficial', datetime('now'), datetime('now'))`)
-          .run(contactId, telefone, telefone);
-        db.prepare(`INSERT INTO conversations (id, contact_id, telefone, status, atendente) VALUES (?, ?, ?, 'aberto', 'Livia')`)
-          .run(conversaId, contactId, telefone);
+        const telefone = String(m.from || '').replace(/\D+/g, '');
+        if (!telefone) continue;
+        const contatoAntes = acharContatoPorTelefone(telefone);
+        let contactId = contatoAntes ? contatoAntes.id : null;
+        if (!contactId) {
+          contactId = uuidv4();
+          db.prepare(`INSERT INTO contacts (id, nome, telefone, fonte, criado_em, atualizado_em) VALUES (?, ?, ?, 'api_oficial', ?, ?)`)
+            .run(contactId, telefone, telefone, new Date().toISOString(), new Date().toISOString());
+        }
+        let conv = db.prepare("SELECT * FROM conversations WHERE telefone = ? AND (origem IS NULL OR origem <> 'livia')").get(telefone);
+        const conversaId = conv ? conv.id : uuidv4();
+        if (!conv) {
+          db.prepare(`INSERT INTO conversations (id, contact_id, telefone, status, atendente) VALUES (?, ?, ?, 'aberto', 'Livia')`)
+            .run(conversaId, contactId, telefone);
+        }
         const msgId = uuidv4();
         const agora = new Date().toISOString();
         db.prepare(`INSERT INTO messages (id, conversation_id, direcao, texto, tipo, enviado_em) VALUES (?, ?, 'entrada', ?, 'texto', ?)`)
@@ -242,7 +272,7 @@ router.post('/webhook/oficial', express.json(), (req, res) => {
 
         emit('inbox', 'mensagem:nova', { id: msgId, conversation_id: conversaId, texto, direcao: 'entrada', tipo: 'texto', enviado_em: agora });
 
-        const auto = processarAutomacao(texto, telefone);
+        const auto = processarAutomacao(texto, telefone, !!contatoAntes);
         if (auto) {
           enviarViaApiOficial(telefone, auto).catch(() => {});
         }

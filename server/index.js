@@ -5,30 +5,36 @@ const path = require('path');
 const cors = require('cors');
 const fs = require('fs');
 require('dotenv').config();
+if (!process.env.TZ) process.env.TZ = 'America/Bahia';
 
 const { db, init } = require('./db');
-
-// Inicializa banco
-const database = init();
+const auth = require('./auth');
 
 // Exporta db ANTES de carregar rotas para evitar circular dependency
-module.exports.db = database;
+module.exports.db = db;
 
 const app = express();
 const server = http.createServer(app);
 
 const io = new Server(server, {
-  cors: { origin: '*' },
   transports: ['websocket', 'polling']
 });
+io.use(auth.socketAuth);
 
 // Middlewares
-app.use(cors());
-app.use(express.json({ limit: '20mb' }));
+// Só confie no cabeçalho X-Forwarded-For quando houver proxy na frente (Nginx/Cloudflare): TRUST_PROXY=1
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
+const origensPermitidas = String(process.env.CORS_ORIGENS || '').split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors({ origin: origensPermitidas.length ? origensPermitidas : false, credentials: true }));
+app.use(express.json({ limit: '20mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
 // Arquivos estáticos (frontend)
 app.use(express.static(path.join(__dirname, '../public')));
+
+// Login: tudo em /api exige sessão (menos /api/auth e o webhook da Meta)
+app.use('/api/auth', auth.rotas(express));
+app.use('/api', auth.exigirLogin);
 
 // ============================================================================
 // SOCKET.IO — atualizações em tempo real entre módulos (sem recarregar página)
@@ -71,6 +77,10 @@ app.use('/api/ia', require('./routes/ia'));
 app.use('/api/whatsapp', require('./routes/whatsapp'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/dashboard', require('./routes/dashboard'));
+app.use('/api/livia', require('./routes/livia'));
+
+// Rota de API inexistente devolve JSON (não a página do sistema)
+app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada' }));
 
 // ============================================================================
 // ROTA ÚNICA DO FRONTEND (SPA com hash)
@@ -85,16 +95,22 @@ app.get('*', (req, res) => {
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-server.listen(PORT, HOST, () => {
+global.__crmIo = io;
+
+init().then(() => server.listen(PORT, HOST, () => {
   console.log(`================================================`);
   console.log(` CRM WhatsApp ProdutoNexo rodando`);
   console.log(`  Local:  http://localhost:${PORT}`);
   console.log(`  Rede:   http://${HOST === '0.0.0.0' ? 'SEU_IP' : HOST}:${PORT}`);
-  console.log(`  Banco:  ${process.env.DB_PATH || './data/crm.db'}`);
+  console.log(`  Banco:  ${db.path}`);
   console.log(`================================================`);
+  if (!auth.senhaConfigurada()) console.warn('[Auth] ATENÇÃO: defina uma CRM_SENHA de verdade no .env (sem o "troque_"), senão ninguém consegue entrar no CRM.');
+  require('./integracoes/livia').iniciar();
+})).catch(e => {
+  console.error('[DB] não consegui abrir o banco:', e);
+  process.exit(1);
 });
 
 module.exports.app = app;
 module.exports.server = server;
 module.exports.io = io;
-global.__crmIo = io;

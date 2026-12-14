@@ -68,8 +68,8 @@ router.patch('/cards/:id/move', (req, res) => {
   const { coluna_id, posicao } = req.body;
   const agora = new Date().toISOString();
   const result = db.prepare(
-    `UPDATE kanban_cards SET coluna_id=?, posicao=?, movido_em=? WHERE id=?`
-  ).run(coluna_id, posicao, agora, req.params.id);
+    `UPDATE kanban_cards SET coluna_id=?, posicao=?, movido_em=?, automatico=0 WHERE id=?`
+  ).run(coluna_id, posicao || 0, agora, req.params.id);
   if (result.changes === 0) return res.status(404).json({ erro: 'Card não encontrado' });
 
   emit('kanban', 'card:movido', { id: req.params.id, coluna_id, posicao });
