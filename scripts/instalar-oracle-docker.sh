@@ -68,7 +68,7 @@ printf '%s' "$(valor LIVIA_BRIDGE_TOKEN)" | sha256sum | cut -d' ' -f1
 
 # 4) dependências e container
 sudo docker pull -q "$IMG" >/dev/null
-sudo docker run --rm -v "$BASE/app:/app" -w /app "$IMG" npm ci --omit=dev --no-audit --no-fund --loglevel=error
+sudo docker run --rm -v "$BASE/app:/app" -w /app "$IMG" npm install --omit=dev --no-audit --no-fund --loglevel=error
 sudo docker rm -f crm >/dev/null 2>&1 || true
 sudo docker run -d --name crm --restart unless-stopped --network "$REDE" \
   --env-file "$ENV" \
