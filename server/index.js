@@ -30,6 +30,7 @@ app.use(express.json({ limit: '20mb', verify: (req, res, buf) => { req.rawBody =
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
 // Arquivos estáticos (frontend)
+app.get('/definir-senha', auth.paginaDefinirSenha);
 app.use(express.static(path.join(__dirname, '../public')));
 
 // Login: tudo em /api exige sessão (menos /api/auth e o webhook da Meta)

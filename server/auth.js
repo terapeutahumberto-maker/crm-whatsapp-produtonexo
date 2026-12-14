@@ -8,6 +8,26 @@
  * Sessão = cookie assinado com HMAC-SHA256 (SESSION_SECRET), válido por 12 horas.
  */
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+// Senha criada pelo próprio Humberto (página "definir senha"): fica só o hash, na pasta do banco.
+const PASTA_DADOS = path.dirname(path.resolve(process.env.DB_PATH || path.join(__dirname, '..', 'data', 'crm.db')));
+const ARQ_SENHA = path.join(PASTA_DADOS, 'senha.json');            // {salt, hash}
+const ARQ_CONVITE = path.join(PASTA_DADOS, 'definir-senha.json');  // {token_sha256, expira}
+
+function lerJson(arq) { try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return null; } }
+function senhaPropria() {
+  const j = lerJson(ARQ_SENHA);
+  return j && /^[0-9a-f]{32}$/.test(String(j.salt)) && /^[0-9a-f]{128}$/.test(String(j.hash)) ? j : null;
+}
+function hashSenha(senha, salt) { return crypto.scryptSync(senha, salt, 64).toString('hex'); }
+function conviteValido(token) {
+  const c = lerJson(ARQ_CONVITE);
+  if (!c || !/^[0-9a-f]{64}$/.test(String(c.token_sha256)) || !(Number(c.expira) > Date.now())) return false;
+  const h = crypto.createHash('sha256').update(String(token || '')).digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(String(c.token_sha256)));
+}
 
 const COOKIE = 'crm_sessao';
 const DURACAO_MS = 12 * 60 * 60 * 1000;
@@ -22,7 +42,12 @@ if (!segredo || segredo === SEGREDO_PADRAO || segredo.length < 16 || ehExemplo(s
 }
 
 function usuarioEsperado() { return process.env.CRM_USUARIO || 'admin'; }
-function senhaConfigurada() { return !!process.env.CRM_SENHA && !ehExemplo(process.env.CRM_SENHA); }
+function senhaConfigurada() { return !!senhaPropria() || (!!process.env.CRM_SENHA && !ehExemplo(process.env.CRM_SENHA)); }
+function senhaConfere(senha) {
+  const p = senhaPropria();
+  if (p) return iguais(hashSenha(String(senha || '').trim(), p.salt), p.hash);
+  return iguais(String(senha || '').trim(), String(process.env.CRM_SENHA).trim());
+}
 
 function assinar(texto) {
   return crypto.createHmac('sha256', segredo).update(texto).digest('base64url');
@@ -94,6 +119,23 @@ function registrarErro(ip) {
   });
 }
 
+function paginaDefinirSenha(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.type('html').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Criar senha do CRM</title><style>body{font-family:system-ui,sans-serif;background:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.c{background:#fff;padding:28px;border-radius:14px;box-shadow:0 4px 20px #0001;width:320px}h1{font-size:20px;margin:0 0 6px}p{color:#555;font-size:14px}
+input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:8px;margin:10px 0}button{width:100%;padding:12px;font-size:16px;border:0;border-radius:8px;background:#16a34a;color:#fff}</style></head>
+<body><div class="c"><h1>Criar senha do CRM</h1><p id="msg">Digite a senha que você quer usar para entrar no CRM (pelo menos 6 caracteres).</p>
+<form id="f"><input id="senha" name="senha" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Nova senha" required minlength="6"><button type="submit">Salvar senha</button></form></div>
+<script>
+const t=new URLSearchParams(location.search).get('t')||'';const f=document.getElementById('f'),m=document.getElementById('msg');
+fetch('/api/auth/convite?t='+encodeURIComponent(t)).then(r=>r.json()).then(j=>{if(!j.valido){f.remove();m.textContent='Este link venceu ou já foi usado.';}});
+f.addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/api/auth/definir-senha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t,senha:document.getElementById('senha').value})});
+const j=await r.json().catch(()=>({}));if(r.ok){f.remove();m.textContent='Senha criada. Já pode entrar no CRM com o usuário humberto e essa senha.';history.replaceState(null,'','/definir-senha');}else{m.textContent=j.erro||'Não deu certo. Tente de novo.';}});
+</script></body></html>`);
+}
+
 function rotas(express) {
   const router = express.Router();
 
@@ -111,16 +153,38 @@ function rotas(express) {
     const { usuario, senha } = req.body || {};
     // no celular o teclado põe maiúscula e espaço sozinho: usuário sem diferença de maiúscula e sem espaços nas pontas
     const okUsuario = iguais(String(usuario || '').trim().toLowerCase(), usuarioEsperado().trim().toLowerCase());
-    const okSenha = iguais(String(senha || '').trim(), String(process.env.CRM_SENHA).trim());
+    const okSenha = senhaConfere(senha);
     if (!okUsuario || !okSenha) {
       registrarErro(ip);
       return setTimeout(() => res.status(401).json({ erro: 'Usuário ou senha inválidos.' }), 1000);
     }
     tentativas.delete(ip);
+    console.log('[Auth] Login ok.');
     const partes = [`${COOKIE}=${criarToken(usuarioEsperado())}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${DURACAO_MS / 1000}`];
     if (cookieSeguro(req)) partes.push('Secure');
     res.setHeader('Set-Cookie', partes.join('; '));
     res.json({ ok: true, usuario: usuarioEsperado() });
+  });
+
+  // Página de uso único para o Humberto criar a própria senha (código temporário na URL, vale 15 min).
+  router.get('/convite', (req, res) => res.json({ valido: conviteValido(req.query.t) }));
+  router.post('/definir-senha', (req, res) => {
+    const ip = req.ip || 'ip';
+    if (bloqueadoAte(ip)) return res.status(429).json({ erro: 'Muitas tentativas. Espere 15 minutos.' });
+    const { t, senha } = req.body || {};
+    if (!conviteValido(t)) {
+      registrarErro(ip);
+      return setTimeout(() => res.status(403).json({ erro: 'Este link venceu ou já foi usado.' }), 1000);
+    }
+    const nova = String(senha || '').trim();
+    if (nova.length < 6 || nova.length > 100) return res.status(422).json({ erro: 'A senha precisa ter pelo menos 6 caracteres.' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    const tmp = ARQ_SENHA + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ salt, hash: hashSenha(nova, salt), criada_em: new Date().toISOString() }), { mode: 0o600 });
+    fs.renameSync(tmp, ARQ_SENHA);
+    try { fs.unlinkSync(ARQ_CONVITE); } catch (e) { /* já não existe */ }
+    console.log('[Auth] Senha nova definida pela página de uso único.');
+    res.json({ ok: true });
   });
 
   router.post('/logout', (req, res) => {
@@ -148,4 +212,5 @@ function socketAuth(socket, next) {
   next(new Error('nao_autenticado'));
 }
 
-module.exports = { senhaConfigurada, rotas, exigirLogin, socketAuth, sessaoDe, _criarToken: criarToken, _lerToken: lerToken };
+module.exports = {
+  paginaDefinirSenha, senhaConfigurada, rotas, exigirLogin, socketAuth, sessaoDe, _criarToken: criarToken, _lerToken: lerToken };
